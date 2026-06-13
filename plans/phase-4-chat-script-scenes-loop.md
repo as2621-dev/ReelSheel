@@ -1,0 +1,105 @@
+# Phase 4: Chat → Script → Scenes Loop
+
+**Milestone:** M1 — Studio shell + chat→script
+**Status:** Not started
+**Estimated effort:** M
+
+## Goal
+A real project end-to-end: the user brainstorms in chat with Claude, sets length + clips, hits Generate, and
+the AI writes a script + N scene descriptions that persist to Supabase — then the pipeline scaffolds the
+correct `N+1` blank frame rows + `N` blank clip rows, and the Studio columns/editor render from those **real**
+rows (replacing Phase 3's mock state). This completes M1.
+
+## Sub-phases
+
+### Sub-phase 1: Anthropic judgment service + prompts
+- **Files touched:** `lib/ai/anthropic.ts`, `lib/ai/prompts.ts`, `lib/ai/schemas.ts`, `lib/ai/ai.test.ts`
+- **What ships:** typed judgment functions using the Anthropic TS SDK with structured tool-use —
+  `brainstormReply(messages)` → assistant text, `writeScript(idea, reelSec, clipCount)` → script text,
+  `breakdownScenes(script, clipCount)` → `Scene[]`; prompt constants in `prompts.ts` that encode the
+  product rules (≤60s framing, one scene per clip, and the F0/Fk/FN seam-blend context); Zod schemas in
+  `schemas.ts` validating outputs into `api-contracts.md` types.
+- **Definition of done:** `npm test` with a **mocked** Anthropic client returns a validated `Scene[]` whose
+  length equals `clipCount`, and rejects a malformed model response (Zod throws); no real API call in tests.
+- **Dependencies:** none (uses Phase 2 types)
+
+### Sub-phase 2: Chat API + message persistence
+- **Files touched:** `app/api/projects/route.ts`, `app/api/chat/route.ts`,
+  `components/studio/ChatPanel.tsx` (wire to the API), `lib/studio/useStudioState.ts` (swap mock messages for
+  fetched)
+- **What ships:** `POST /api/projects` creates a `Project` row (owner = session user); `POST /api/chat`
+  persists the user message + the `brainstormReply` assistant message to `conversation_messages` and returns
+  the reply; ChatPanel sends/loads real messages for the active project.
+- **Definition of done:** `POST /api/chat` inserts exactly 2 rows and returns assistant text; reopening a
+  project reloads its messages from the DB; unauthenticated requests get 401 (`ErrorResponse` shape).
+- **Dependencies:** Sub-phase 1; Phase 2 (data-access, auth)
+
+### Sub-phase 3: Generate script + scenes (the Generate button)
+- **Files touched:** `app/api/generate/route.ts`, `components/studio/Composer.tsx` (wire Generate)
+- **What ships:** the Generate button posts `{ projectId, reelSec, clipCount }`; the route calls `writeScript`
+  then `breakdownScenes`, persists the script as an assistant message and `N` `Scene` rows
+  (`scene_index` 1..N, title, description, span label), and returns them; scenes surface in the UI.
+- **Definition of done:** `POST /api/generate` for `clipCount=4` inserts exactly 4 `Scene` rows with
+  `scene_index` 1–4 and non-empty descriptions, plus one script message; the response drives the UI; a second
+  call replaces (not duplicates) the project's scenes.
+- **Dependencies:** Sub-phase 1, Sub-phase 2
+
+### Sub-phase 4: Scaffold pipeline rows + bind UI to real data
+- **Files touched:** `lib/data/scaffold.ts`, `app/api/generate/route.ts` (call scaffold after scenes),
+  `lib/studio/useProjectPipeline.ts`, `components/studio/FrameColumns.tsx` + `components/studio/VideoEditor.tsx`
+  (read real rows via the Realtime hook instead of mock state)
+- **What ships:** after scenes are created, `scaffold.ts` uses Phase 2 `seam-math` to insert exactly `N+1`
+  `Frame` rows (roles `open`/`seam`/`close`, `source_scene_indices` per the blend rule, status `blank`) and
+  `N` `Clip` rows (`start_frame_index=i-1`, `end_frame_index=i`, default durations, status `blank`); a
+  `useProjectPipeline` hook subscribes to the project's `frames`/`clips` via Supabase Realtime; FrameColumns and
+  VideoEditor render from these rows.
+- **Definition of done:** generating scenes for `clipCount=4` yields exactly 5 `Frame` rows (roles
+  open/seam/seam/seam/close; `source_scene_indices` = [1],[1,2],[2,3],[3,4],[4]) and 4 `Clip` rows with correct
+  start/end indices; `assertSeamInvariants` passes; the Studio frame-column count equals `frames.length` and
+  updates live via Realtime (no reload). Re-generating with a new clip count replaces the skeleton.
+- **Dependencies:** Sub-phase 3; Phase 2 Sub-phase 4 (seam-math); Phase 3 (FrameColumns/VideoEditor components)
+
+## Phase-level definition of done
+A signed-in user creates a project, brainstorms in chat (real Claude replies, persisted), sets reel length +
+clip count, clicks Generate, and sees a real saved script + `N` scenes; the pipeline scaffolds the correct
+`N+1` frame / `N` clip skeleton (seam invariants hold) and the Studio renders it live from Supabase. **This is
+M1's milestone DoD.**
+
+## Out of scope
+No frame **image** generation (M2 / Nano Banana Pro), no clip **video** generation (M3 / Seedance), no editor
+stitch/export (M4/M5). Frames/clips are scaffolded as `blank` placeholders only. No Trigger.dev tasks yet —
+M1's AI calls are fast route handlers; Trigger arrives in M2 for the slow fal jobs.
+
+## Open questions
+- Stream the brainstorm reply (SSE) or return whole? Lean: whole-message for M1 (simpler); add streaming later.
+- Persist every brainstorm message or only the committed script + scenes? Lean: persist all (master-plan
+  open question #2) — cheap and useful for context.
+
+## Self-critique
+
+**Product lens:** PASS. This phase *is* the M1 MVP from the brief: "a user creates a project, chats, sets
+length+clips, and sees a real saved script and scenes." Every MVP capability traces to a sub-phase — brainstorm
+(SP1/SP2), configure+script+scenes (SP3), and the seam-correct pipeline skeleton (SP4). Nothing exceeds the
+brief; image/video generation is explicitly out of scope. The brief's generation-side riskiest assumption is
+still correctly an M3 concern; what M1 *can* and *does* validate is that Claude produces usable scripts/scenes
+and that the seam data-model scaffolds correctly — exercised in SP4's invariant DoD. The 90-day metric becomes
+partially measurable here (idea → saved script/scenes in one session).
+
+**Engineering lens:** PASS. All within stack (Next route handlers + Anthropic TS SDK + Supabase). DoDs are
+crisply checkable by a fresh-context agent (exact row counts, exact `source_scene_indices` arrays, 401 on
+unauth, Zod-reject on malformed output). SP1 is pure judgment + schemas and does **not** prematurely freeze an
+HTTP contract — the API shape is decided in SP2/SP3 where it's used. SP2 (persist chat) and SP3 (generate
+script/scenes) are distinct operations, not the same thing split. **Note:** SP3 and SP4 both edit
+`app/api/generate/route.ts` — SP4 appends the scaffold call after SP3's scenes logic; marked as an explicit
+in-phase dependency (SP4 depends on SP3) so `/run-phase` sequences them, not parallelizes.
+
+**Risk lens:** PASS with one flagged shared file. **Shared file:** `app/api/generate/route.ts` (SP3 creates,
+SP4 extends) and `Composer.tsx`/`FrameColumns.tsx`/`VideoEditor.tsx` (Phase 3 created, Phase 4 rebinds to real
+data) — all handled by explicit ordered dependencies, never parallel edits. Test coverage: SP1 has a mocked
+unit test; SP4's DoD is a strong data-integrity assertion (Rule 9 — fails if the seam blend mapping is wrong).
+**Reversibility:** SP4 deletes-and-replaces the frame/clip skeleton on re-generate — scoped to the active
+project's `blank` rows only (no user media lost at M1 since none is generated yet); not destructive, but
+`/run-phase` should confirm the replace is project-scoped. Painting-into-a-corner: SP4 needs SP3's scenes +
+Phase 2 seam-math + Phase 3 components — all precede it; order holds.
+
+**Irreversible sub-phases:** none (the SP4 skeleton replace is project-scoped and only touches blank rows).
