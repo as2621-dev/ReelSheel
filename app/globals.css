@@ -1,0 +1,124 @@
+@import "tailwindcss";
+
+/*
+ * ReelSheel design tokens — single source of truth is reference/design-language.md
+ * (lifted verbatim from documents/design-handoff/concepts.css). Values must match exactly.
+ *
+ * Tailwind v4 is CSS-first: the @theme block below maps these tokens to Tailwind's
+ * design-token namespaces so utilities like `bg-accent`, `text-text-2`, `rounded-r`,
+ * `font-sans`, and `font-mono` resolve. The plain :root block keeps every token usable
+ * as a raw `var(--token)` (ports of the prototype lean on raw vars).
+ */
+
+@theme {
+  /* Colors mapped to Tailwind color namespace so bg, text and border utilities resolve. */
+  --color-bg: #fbfbf8;
+  --color-bg-2: #f4f5f1;
+  --color-grid: rgba(31, 41, 33, 0.05);
+  --color-surface: #ffffff;
+  --color-surface-2: #f7f8f5;
+  --color-surface-3: #eef0ea;
+  --color-border: oklch(0.925 0.006 150);
+  --color-border-2: oklch(0.875 0.008 150);
+  --color-text: oklch(0.31 0.013 155);
+  --color-text-2: oklch(0.52 0.012 155);
+  --color-text-3: oklch(0.66 0.01 155);
+  --color-accent: oklch(0.66 0.13 155);
+  --color-accent-strong: oklch(0.57 0.14 155);
+  --color-accent-soft: oklch(0.955 0.035 155);
+  --color-accent-line: oklch(0.72 0.12 155);
+  --color-amber: oklch(0.74 0.12 70);
+  --color-amber-soft: oklch(0.96 0.04 75);
+  --color-violet: oklch(0.62 0.11 290);
+  --color-danger: oklch(0.62 0.16 25);
+
+  /* Radii mapped to Tailwind radius namespace so rounded-r and rounded-r-sm resolve. */
+  --radius-r: 16px;
+  --radius-r-sm: 10px;
+
+  /* Shadows mapped to Tailwind shadow namespace so shadow-sm, shadow and shadow-lg resolve. */
+  --shadow-sm: 0 1px 2px rgba(31, 41, 33, 0.05), 0 1px 1px rgba(31, 41, 33, 0.04);
+  --shadow: 0 6px 16px -6px rgba(31, 41, 33, 0.14), 0 2px 6px -2px rgba(31, 41, 33, 0.08);
+  --shadow-lg: 0 18px 40px -12px rgba(31, 41, 33, 0.22), 0 6px 14px -6px rgba(31, 41, 33, 0.1);
+
+  /* Fonts wired via next/font in app/layout.tsx (--font-sans and --font-mono set on html). */
+  --font-sans: var(--font-sans), system-ui, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, monospace;
+
+  /* Named animations so animate-cc-spin, animate-cc-scan and animate-cc-pulse resolve. */
+  --animate-cc-spin: cc-spin 0.7s linear infinite;
+  --animate-cc-scan: cc-scan 1.5s ease-in-out infinite;
+  --animate-cc-pulse: cc-pulse 2s ease-in-out infinite;
+}
+
+/*
+ * Keyframes defined at the top level (not inside @theme) so they ship unconditionally.
+ * Reason: Tailwind v4 tree-shakes @theme keyframes unless an animate-* utility references
+ * them; the prototype drives these via raw `animation: cc-spin ...` rules, so they must
+ * always be present regardless of utility usage. Values match reference/design-language.md.
+ */
+@keyframes cc-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes cc-scan {
+  0% {
+    top: -34%;
+  }
+  100% {
+    top: 100%;
+  }
+}
+@keyframes cc-pulse {
+  0%,
+  100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/*
+ * Raw token aliases for ports that reference var(--token) directly (as the prototype does).
+ * --mono mirrors the prototype's JetBrains-Mono stack and is mapped to the next/font var.
+ */
+:root {
+  --bg: #fbfbf8;
+  --bg-2: #f4f5f1;
+  --grid: rgba(31, 41, 33, 0.05);
+  --surface: #ffffff;
+  --surface-2: #f7f8f5;
+  --surface-3: #eef0ea;
+  --border: oklch(0.925 0.006 150);
+  --border-2: oklch(0.875 0.008 150);
+  --text: oklch(0.31 0.013 155);
+  --text-2: oklch(0.52 0.012 155);
+  --text-3: oklch(0.66 0.01 155);
+  --accent: oklch(0.66 0.13 155);
+  --accent-strong: oklch(0.57 0.14 155);
+  --accent-soft: oklch(0.955 0.035 155);
+  --accent-line: oklch(0.72 0.12 155);
+  --amber: oklch(0.74 0.12 70);
+  --amber-soft: oklch(0.96 0.04 75);
+  --violet: oklch(0.62 0.11 290);
+  --danger: oklch(0.62 0.16 25);
+
+  --shadow-sm: 0 1px 2px rgba(31, 41, 33, 0.05), 0 1px 1px rgba(31, 41, 33, 0.04);
+  --shadow: 0 6px 16px -6px rgba(31, 41, 33, 0.14), 0 2px 6px -2px rgba(31, 41, 33, 0.08);
+  --shadow-lg: 0 18px 40px -12px rgba(31, 41, 33, 0.22), 0 6px 14px -6px rgba(31, 41, 33, 0.1);
+
+  --r: 16px;
+  --r-sm: 10px;
+  --mono: var(--font-mono), "JetBrains Mono", ui-monospace, monospace;
+}
+
+html,
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
