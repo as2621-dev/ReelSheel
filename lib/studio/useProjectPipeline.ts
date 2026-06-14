@@ -48,6 +48,19 @@ export interface ProjectPipeline {
 /** RFC-4122 uuid shape — the store's mock rail ids (`proj-…`) are intentionally NOT uuids. */
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/**
+ * Module-scope monotonic counter that uniquifies each Realtime channel topic.
+ *
+ * Reason (Bug 1): `@supabase/ssr` `createSupabaseBrowserClient()` is a process singleton, so a
+ * STABLE topic (`project-pipeline:<id>`) makes `supabase.channel(sameTopic)` return the channel
+ * that a prior effect run already `.subscribe()`d (its `removeChannel` is async and may not have
+ * finished — React StrictMode double-invoke, or `adoptProject` flipping the deps near-simultaneously).
+ * Re-`.on()`-ing a subscribed channel throws `cannot add postgres_changes callbacks after subscribe()`,
+ * crashing `/studio`. A per-effect-unique topic guarantees a brand-new, never-subscribed channel
+ * every run, so `.on()` is always attached before `.subscribe()`.
+ */
+let channelNonceCounter = 0;
+
 /** Map a snake_case `frames` row to the camelCase `Frame` domain type (mirrors `lib/data/frames.ts`). */
 function mapRowToFrame(row: FrameRow): Frame {
   return {
@@ -163,8 +176,15 @@ export function useProjectPipeline(): ProjectPipeline {
     // Realtime: one channel per project, filtered server-side by `project_id`. Inserts/updates
     // upsert into the slot-ordered list; deletes (re-generate clears the old skeleton) drop the
     // row. Requires `frames`/`clips` in the `supabase_realtime` publication (see migration 0003).
+    //
+    // Reason (Bug 1): the topic carries a per-effect-unique nonce so the singleton browser client
+    // never hands back an already-`.subscribe()`d channel (which would throw on the `.on()` calls
+    // below). Each effect run thus builds a fresh channel, `.on()` then `.subscribe()`, and the
+    // cleanup `removeChannel`s exactly this instance.
+    channelNonceCounter += 1;
+    const channelTopic = `project-pipeline:${activeProjectId}:${channelNonceCounter}`;
     const channel = supabase
-      .channel(`project-pipeline:${activeProjectId}`)
+      .channel(channelTopic)
       .on(
         "postgres_changes",
         { event: "*", schema: "public", table: "frames", filter: `project_id=eq.${activeProjectId}` },

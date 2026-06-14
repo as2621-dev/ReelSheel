@@ -46,36 +46,95 @@ export interface BrainstormMessage {
  * carrying the full text in `result`. We drain to that message rather than concatenating
  * deltas. A `subtype: "error_*"` result, or no result at all, throws loudly (Rule 12).
  *
- * Each call is one-shot (`maxTurns: 1`) with no tools — these are pure text-judgment
- * steps, not agentic tool loops.
+ * Each call has no tools — these are pure text-judgment steps, not agentic tool loops. We
+ * allow a small `maxTurns` headroom (Bug 2): with `maxTurns: 1` the model intermittently
+ * consumed the single turn on an internal/preamble assistant turn (or under rate-limit
+ * backoff) before emitting a `success` result, hard-failing with `error_max_turns`. A small
+ * budget lets the single judgment reliably reach its terminal success.
  *
  * @param prompt The fully-rendered user prompt.
  * @param systemPrompt The system prompt that sets the role/rules for this step.
  * @param eventName Structured-log event name for tracing this judgment call.
  * @returns The model's final text output.
  */
+
+/**
+ * Max turns per judgment call — small headroom so a single text step reliably reaches its
+ * terminal `success` result even when the model emits a preamble turn first (Bug 2).
+ */
+const QUERY_MAX_TURNS = 4;
+
+/** How many extra attempts to make on a transient non-success result before giving up (Bug 2). */
+const QUERY_MAX_RETRIES = 2;
+
+/** Result subtypes that are transient (worth a bounded retry) rather than a hard input error. */
+const TRANSIENT_RESULT_SUBTYPES = new Set(["error_max_turns"]);
+
+/**
+ * Drain one `query()` to its terminal result. Returns the success text, or a typed marker so
+ * the caller can decide whether to retry (transient) or throw (hard failure).
+ */
+async function drainTextQueryOnce(
+  prompt: string,
+  options: Options,
+): Promise<{ ok: true; text: string } | { ok: false; subtype: string }> {
+  let resultText: string | null = null;
+  let failureSubtype: string | null = null;
+
+  for await (const message of query({ prompt, options })) {
+    if (message.type === "result") {
+      if (message.subtype !== "success") {
+        failureSubtype = message.subtype;
+        continue;
+      }
+      resultText = message.result;
+    }
+  }
+
+  if (resultText !== null) {
+    return { ok: true, text: resultText };
+  }
+  return { ok: false, subtype: failureSubtype ?? "no_result" };
+}
+
 async function runTextQuery(prompt: string, systemPrompt: string, eventName: string): Promise<string> {
   const options: Options = {
     model: CLAUDE_MODEL,
     systemPrompt,
-    maxTurns: 1,
+    maxTurns: QUERY_MAX_TURNS,
     // Reason: text judgment only — no file/bash tools, and no project settings files
     // should leak into these product calls.
     allowedTools: [],
     settingSources: [],
   };
 
-  let resultText: string | null = null;
+  let lastFailureSubtype = "no_result";
 
   try {
-    for await (const message of query({ prompt, options })) {
-      if (message.type === "result") {
-        if (message.subtype !== "success") {
-          throw new Error(`Claude query returned error result: ${message.subtype}`);
-        }
-        resultText = message.result;
+    // Reason (Bug 2): bounded retry on a transient non-success result (e.g. `error_max_turns`
+    // under rate-limit backoff). Hard input errors (any non-transient subtype) throw immediately.
+    for (let attempt = 0; attempt <= QUERY_MAX_RETRIES; attempt += 1) {
+      const outcome = await drainTextQueryOnce(prompt, options);
+      if (outcome.ok) {
+        return outcome.text.trim();
       }
+
+      lastFailureSubtype = outcome.subtype;
+      if (!TRANSIENT_RESULT_SUBTYPES.has(outcome.subtype)) {
+        throw new Error(`Claude query returned error result: ${outcome.subtype}`);
+      }
+
+      logger.warn(`${eventName}_retrying`, {
+        model: CLAUDE_MODEL,
+        attempt: attempt + 1,
+        max_attempts: QUERY_MAX_RETRIES + 1,
+        result_subtype: outcome.subtype,
+        fix_suggestion: "Transient result (e.g. error_max_turns / rate limit); retrying the judgment call.",
+      });
     }
+
+    // Exhausted retries on a transient subtype — fail loud (Rule 12).
+    throw new Error(`Claude query returned error result: ${lastFailureSubtype}`);
   } catch (error) {
     logger.error(`${eventName}_failed`, {
       model: CLAUDE_MODEL,
@@ -85,17 +144,6 @@ async function runTextQuery(prompt: string, systemPrompt: string, eventName: str
     });
     throw error;
   }
-
-  if (resultText === null) {
-    logger.error(`${eventName}_failed`, {
-      model: CLAUDE_MODEL,
-      error_message: "query produced no result message",
-      fix_suggestion: "The SDK stream ended without a success result; check SDK version and auth.",
-    });
-    throw new Error("Claude query produced no result message");
-  }
-
-  return resultText.trim();
 }
 
 /**

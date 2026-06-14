@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Icon } from "@/lib/icons";
+import { createRealProject } from "@/lib/studio/createRealProject";
 import { useStudioState } from "@/lib/studio/useStudioState";
 
 /**
@@ -23,9 +24,24 @@ export function ProjectsRail(): React.JSX.Element {
   const projects = useStudioState((state) => state.projects);
   const activeProjectId = useStudioState((state) => state.activeProjectId);
   const setActiveProject = useStudioState((state) => state.setActiveProject);
-  const addProject = useStudioState((state) => state.addProject);
 
   const [isOpen, setIsOpen] = useState(true);
+  const [isCreating, setIsCreating] = useState(false);
+
+  // Reason (Bug 3): "New project" must yield a REAL uuid project (via POST /api/projects +
+  // adoptProject) so chat is enabled immediately — not a mock non-uuid rail entry. The helper
+  // adopts the new project as active; on failure it logs and we leave the rail unchanged.
+  async function handleNewProject(): Promise<void> {
+    if (isCreating) {
+      return;
+    }
+    setIsCreating(true);
+    try {
+      await createRealProject("Untitled project");
+    } finally {
+      setIsCreating(false);
+    }
+  }
 
   return (
     <aside
@@ -155,7 +171,8 @@ export function ProjectsRail(): React.JSX.Element {
         <div style={{ flex: "none", padding: 8, borderTop: "1px solid var(--border)" }}>
           <button
             type="button"
-            onClick={() => addProject("Untitled project")}
+            disabled={isCreating}
+            onClick={() => void handleNewProject()}
             style={{
               display: "flex",
               alignItems: "center",
@@ -169,10 +186,11 @@ export function ProjectsRail(): React.JSX.Element {
               color: "var(--text-2)",
               fontSize: 12.5,
               fontWeight: 700,
-              cursor: "pointer",
+              cursor: isCreating ? "default" : "pointer",
+              opacity: isCreating ? 0.6 : 1,
             }}
           >
-            <PlusGlyph /> New project
+            <PlusGlyph /> {isCreating ? "Creating…" : "New project"}
           </button>
         </div>
       )}

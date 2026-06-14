@@ -2,9 +2,9 @@
 
 import { useState } from "react";
 import { MiniDropdown, MiniDropdownStyles } from "@/components/ui/MiniDropdown";
-import type { Project } from "@/lib/data/projects";
 import type { Scene } from "@/lib/data/scenes";
 import { logger } from "@/lib/logger";
+import { createRealProject } from "@/lib/studio/createRealProject";
 import {
   type ClipCount,
   type ReelLength,
@@ -223,7 +223,6 @@ export default function Composer(): React.JSX.Element {
   const setClipCount = useStudioState((state) => state.setClipCount);
   const activeProjectId = useStudioState((state) => state.activeProjectId);
   const scenes = useStudioState((state) => state.scenes);
-  const adoptProject = useStudioState((state) => state.adoptProject);
   const setScenes = useStudioState((state) => state.setScenes);
 
   // Reason: references have no store field (composer-only in Phase 3) — keep them local.
@@ -231,9 +230,10 @@ export default function Composer(): React.JSX.Element {
   const [isGenerating, setIsGenerating] = useState(false);
 
   /**
-   * Ensure a real Supabase project is active. The projects rail still seeds mock (non-uuid)
-   * ids; Generate needs a real uuid, so if the active project isn't one we create one via
-   * `POST /api/projects` and adopt its id before generating.
+   * Ensure a real Supabase project is active. A brand-new session may still have a mock
+   * (non-uuid) project active; Generate needs a real uuid, so if the active project isn't one we
+   * bootstrap one via the shared {@link createRealProject} helper (POST /api/projects +
+   * adoptProject) — the same path the rail's "New project" button uses (Bug 3).
    *
    * @returns The real project uuid to generate against, or `null` if creation failed.
    */
@@ -241,21 +241,7 @@ export default function Composer(): React.JSX.Element {
     if (UUID_PATTERN.test(activeProjectId)) {
       return activeProjectId;
     }
-    const response = await fetch("/api/projects", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({}),
-    });
-    if (!response.ok) {
-      logger.error("composer_create_project_failed", {
-        status: response.status,
-        fix_suggestion: "Confirm the session; a project is required before generating.",
-      });
-      return null;
-    }
-    const payload = (await response.json()) as { project: Project };
-    adoptProject(payload.project.projectId, payload.project.projectName);
-    return payload.project.projectId;
+    return createRealProject();
   }
 
   /**

@@ -124,6 +124,42 @@ describe("breakdownScenes — failure: SDK error result", () => {
   });
 });
 
+describe("runTextQuery retry (Bug 2)", () => {
+  it("retries a transient error_max_turns result, then succeeds", async () => {
+    // WHY: with maxTurns headroom + a bounded retry, a single intermittent `error_max_turns`
+    // (preamble turn / rate-limit backoff) must not hard-fail Generate — it must retry and land
+    // its terminal success rather than 500ing the writeScript call.
+    mockQuery
+      .mockReturnValueOnce(
+        (async function* () {
+          yield { type: "result", subtype: "error_max_turns", result: "" };
+        })(),
+      )
+      .mockReturnValueOnce(
+        (async function* () {
+          yield { type: "result", subtype: "success", result: "Recovered script." };
+        })(),
+      );
+
+    const script = await writeScript("cold brew", 30, 3);
+    expect(script).toBe("Recovered script.");
+    expect(mockQuery).toHaveBeenCalledTimes(2);
+  });
+
+  it("gives up after exhausting retries on a persistent error_max_turns", async () => {
+    // WHY: a transient subtype that never recovers must still fail loud (Rule 12), not hang or
+    // return empty — bounded at QUERY_MAX_RETRIES + 1 = 3 attempts. Use mockImplementation so a
+    // FRESH (un-exhausted) generator is returned on every attempt.
+    mockQuery.mockImplementation(() =>
+      (async function* () {
+        yield { type: "result", subtype: "error_max_turns", result: "" };
+      })(),
+    );
+    await expect(writeScript("cold brew", 30, 3)).rejects.toThrow(/error_max_turns/);
+    expect(mockQuery).toHaveBeenCalledTimes(3);
+  });
+});
+
 describe("writeScript", () => {
   it("returns the model's script text", async () => {
     mockQueryResult("  Hook: cold brew at home.\nBeat 2...\n  ");
