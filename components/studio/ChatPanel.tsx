@@ -4,7 +4,9 @@ import { useEffect, useState } from "react";
 import Composer from "@/components/studio/Composer";
 import type { ConversationMessage } from "@/lib/data/messages";
 import { logger } from "@/lib/logger";
-import { useStudioState } from "@/lib/studio/useStudioState";
+import { buildStudioSnapshot } from "@/lib/studio/snapshot";
+import { useProjectPipeline } from "@/lib/studio/useProjectPipeline";
+import { parseReelLenToSeconds, useStudioState } from "@/lib/studio/useStudioState";
 
 /**
  * ChatPanel — the 348px middle column (`--bg-2`, right border).
@@ -31,6 +33,14 @@ export function ChatPanel(): React.JSX.Element {
   const messages = useStudioState((state) => state.messages);
   const activeProjectId = useStudioState((state) => state.activeProjectId);
   const setMessagesFromDb = useStudioState((state) => state.setMessagesFromDb);
+  // Reason (Phase 5 SP3): the chat "sees the screen" by serializing the SAME state the right
+  // panel renders from (useStudioState + useProjectPipeline) into a typed snapshot at
+  // send-time — never the DOM / a screenshot (phase Design invariant).
+  const clipCount = useStudioState((state) => state.clipCount);
+  const reelLen = useStudioState((state) => state.reelLen);
+  const scenes = useStudioState((state) => state.scenes);
+  const selection = useStudioState((state) => state.selection);
+  const { frames, clips } = useProjectPipeline();
 
   const [draftText, setDraftText] = useState("");
   const [isSending, setIsSending] = useState(false);
@@ -86,10 +96,24 @@ export function ChatPanel(): React.JSX.Element {
 
     setIsSending(true);
     try {
+      // Reason: build the live snapshot from current state at send-time so the reply is
+      // grounded in exactly what the user is looking at right now. `reelLen` ("60s") is parsed
+      // to `reelSec` (60) here since the serializer takes seconds (SP1 handoff). The serializer
+      // is pure — it only projects already-loaded state, no fetch / DOM read.
+      const snapshot = buildStudioSnapshot({
+        activeProjectId,
+        reelSec: parseReelLenToSeconds(reelLen),
+        clipCount,
+        selection,
+        scenes,
+        frames,
+        clips,
+      });
+
       const response = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ projectId: activeProjectId, body: trimmedText }),
+        body: JSON.stringify({ projectId: activeProjectId, body: trimmedText, snapshot }),
       });
       if (!response.ok) {
         logger.error("chat_panel_send_failed", {

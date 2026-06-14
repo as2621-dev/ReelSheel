@@ -15,15 +15,18 @@
  */
 
 import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
+import type { StudioSnapshot } from "@/lib/studio/snapshot";
 import { logger } from "../logger";
 import {
   BRAINSTORM_SYSTEM_PROMPT,
   BREAKDOWN_SCENES_SYSTEM_PROMPT,
+  STUDIO_CONTEXT_PREAMBLE,
   WRITE_SCRIPT_SYSTEM_PROMPT,
   buildBreakdownScenesUserPrompt,
   buildWriteScriptUserPrompt,
 } from "./prompts";
 import { buildSceneBreakdownSchema, type GeneratedScene } from "./schemas";
+import { renderStudioContext } from "./studio-context";
 
 /**
  * Latest capable Claude model at build time (master-plan open question #6; the
@@ -159,15 +162,64 @@ async function runTextQuery(prompt: string, systemPrompt: string, eventName: str
  */
 export async function brainstormReply(messages: BrainstormMessage[]): Promise<string> {
   logger.info("brainstorm_reply_started", { messageCount: messages.length });
+  const reply = await runTextQuery(renderTranscript(messages), BRAINSTORM_SYSTEM_PROMPT, "brainstorm_reply");
+  logger.info("brainstorm_reply_completed", { replyLength: reply.length });
+  return reply;
+}
 
-  // The transcript is rendered into a single prompt; the latest user turn is the ask and
-  // prior turns are context. (M1 returns the whole reply — streaming is a later add.)
-  const transcript = messages
+/**
+ * Render the chat history into the single prompt body shared by both brainstorm paths. The
+ * latest user turn is the ask and prior turns are context. (M1 returns the whole reply —
+ * streaming is a later add.)
+ *
+ * @param messages The chat history in order.
+ * @returns The transcript text (`User: ...\n\nAssistant: ...`).
+ */
+function renderTranscript(messages: BrainstormMessage[]): string {
+  return messages
     .map((message) => `${message.role === "user" ? "User" : "Assistant"}: ${message.body}`)
     .join("\n\n");
+}
 
-  const reply = await runTextQuery(transcript, BRAINSTORM_SYSTEM_PROMPT, "brainstorm_reply");
-  logger.info("brainstorm_reply_completed", { replyLength: reply.length });
+/**
+ * Generate the next assistant brainstorm reply, grounded in a snapshot of what the user is
+ * currently looking at on the Studio screen (Phase 5).
+ *
+ * Identical to {@link brainstormReply} except the rendered Studio context (under
+ * {@link STUDIO_CONTEXT_PREAMBLE}) is injected ahead of the conversation, so Claude answers
+ * about *this* reel in *this* state. Reuses the exact same SDK call path, auth precedence, and
+ * model id — only the prompt body differs (the snapshot block is prepended).
+ *
+ * The snapshot is **advisory context only** (the user's current view); it is never an
+ * authorization source — the API route enforces ownership/RLS (Phase 5 SP3).
+ *
+ * @param messages The chat history in order (user/assistant turns).
+ * @param snapshot The serialized current Studio screen (from `buildStudioSnapshot`).
+ * @returns The assistant's plain-text reply.
+ *
+ * @example
+ *   const reply = await brainstormReplyWithContext(
+ *     [{ role: "user", body: "make the scene I'm looking at punchier" }],
+ *     snapshot,
+ *   );
+ */
+export async function brainstormReplyWithContext(
+  messages: BrainstormMessage[],
+  snapshot: StudioSnapshot,
+): Promise<string> {
+  logger.info("brainstorm_reply_with_context_started", {
+    messageCount: messages.length,
+    projectId: snapshot.activeProjectId,
+    slotCount: snapshot.slots.length,
+  });
+
+  // Reason: the screen context is prepended (under its framing preamble) ahead of the
+  // transcript so the model reads the current screen before the ask. Same SDK call otherwise.
+  const contextBlock = `${STUDIO_CONTEXT_PREAMBLE}\n\n${renderStudioContext(snapshot)}`;
+  const prompt = `${contextBlock}\n\n${renderTranscript(messages)}`;
+
+  const reply = await runTextQuery(prompt, BRAINSTORM_SYSTEM_PROMPT, "brainstorm_reply_with_context");
+  logger.info("brainstorm_reply_with_context_completed", { replyLength: reply.length });
   return reply;
 }
 

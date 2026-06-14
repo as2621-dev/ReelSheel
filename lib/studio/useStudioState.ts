@@ -23,6 +23,57 @@ import type { Scene } from "@/lib/data/scenes";
 /** A reel-length option string as shown in the composer dropdown (e.g. "60s"). */
 export type ReelLength = "10s" | "15s" | "20s" | "30s" | "45s" | "60s";
 
+/** Which Studio panel the user is focused on — mirrors `StudioPanel` in `snapshot.ts`. */
+export type StudioPanelName = "chat" | "frames" | "editor";
+
+/**
+ * The user's current on-screen selection, lifted into the store so the chat snapshot
+ * (Phase 5 SP3) can read it without the panels prop-drilling. Any field may be `null`
+ * (nothing selected). Indices are 1-based slot indices (`1..clipCount`).
+ *
+ * NOTE (Phase 5 SP3 follow-up): the frame/editor panels still hold their own local
+ * selection; fully lifting their clicks into these setters is out of SP3's file scope.
+ * Until that wiring lands the selection stays at its safe empty default, which the
+ * snapshot's nullable selection fields handle gracefully (graceful-degrade path).
+ */
+export interface StudioSelectionState {
+  /** The focused panel, or `null` if unfocused / unknown. */
+  activePanel: StudioPanelName | null;
+  /** 1-based index of the selected scene, or `null`. */
+  selectedSceneIndex: number | null;
+  /** 1-based index of the selected frame/keyframe, or `null`. */
+  selectedFrameIndex: number | null;
+  /** 1-based index of the selected clip, or `null`. */
+  selectedClipIndex: number | null;
+}
+
+/** The safe empty selection — nothing focused, no slot selected (SP3 default). */
+const EMPTY_SELECTION: StudioSelectionState = {
+  activePanel: null,
+  selectedSceneIndex: null,
+  selectedFrameIndex: null,
+  selectedClipIndex: null,
+};
+
+/**
+ * Parse a reel-length label (`"60s"`) to its integer seconds (`60`).
+ *
+ * Deterministic transform (CLAUDE.md Rule 5 — code answers anything deterministic). Used by
+ * the chat snapshot builder (SP3) since `buildStudioSnapshot` takes `reelSec: number` while
+ * the store holds the label string. Falls back to `60` for an unparseable label rather than
+ * leaking `NaN` into the snapshot.
+ *
+ * @param reelLen The reel-length label as stored (e.g. `"30s"`).
+ * @returns The reel length in seconds (e.g. `30`); `60` when the label cannot be parsed.
+ *
+ * @example
+ *   parseReelLenToSeconds("45s"); // 45
+ */
+export function parseReelLenToSeconds(reelLen: ReelLength): number {
+  const parsed = Number.parseInt(reelLen, 10);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : 60;
+}
+
 /** Allowed clip counts — drives the number of frame columns and editor clips (1:1). */
 export type ClipCount = 2 | 3 | 4 | 5 | 6;
 
@@ -65,6 +116,13 @@ export interface StudioState {
    * pipeline rows; this surfaces the AI-authored scene briefs immediately after Generate.
    */
   scenes: Scene[];
+  /**
+   * The user's current on-screen selection (Phase 5 SP3). Read by the chat snapshot builder
+   * so a prompt like "the scene I'm looking at" is grounded in the focused slot. Defaults to
+   * the safe empty selection; setters below let the panels lift their selection into the
+   * store (full panel wiring is an SP3 follow-up — see `StudioSelectionState`).
+   */
+  selection: StudioSelectionState;
 
   /** Set the clip count (rebuilds the pipeline to N columns / N clips). */
   setClipCount: (nextClipCount: ClipCount) => void;
@@ -93,6 +151,14 @@ export interface StudioState {
   setMessagesFromDb: (dbMessages: ConversationMessage[]) => void;
   /** Replace the active project's scenes with the set returned by `POST /api/generate`. */
   setScenes: (nextScenes: Scene[]) => void;
+  /**
+   * Replace the current selection (Phase 5 SP3). Merges over the existing selection so a
+   * panel can set just the field it owns (e.g. `{ activePanel: "frames", selectedFrameIndex: 3 }`)
+   * without clobbering the others.
+   */
+  setSelection: (nextSelection: Partial<StudioSelectionState>) => void;
+  /** Reset the selection to the safe empty default (no panel/slot focused). */
+  clearSelection: () => void;
 }
 
 /** Map a DB conversation role to the UI bubble role (`user` → `me`, `assistant` → `ai`). */
@@ -133,19 +199,24 @@ export const useStudioState = create<StudioState>((set) => ({
   messages: [],
   // Reason: scenes are populated by Generate (POST /api/generate); empty until then.
   scenes: [],
+  // Reason: selection starts empty (nothing focused); panels/SP3-follow-up populate it.
+  selection: EMPTY_SELECTION,
 
   setClipCount: (nextClipCount) => set({ clipCount: nextClipCount }),
   setReelLen: (nextReelLen) => set({ reelLen: nextReelLen }),
-  setActiveProject: (nextProjectId) => set({ activeProjectId: nextProjectId }),
+  // Reason: a project switch invalidates the prior project's slot selection (indices are
+  // project-scoped), so reset to the empty default to avoid pointing at a stale slot.
+  setActiveProject: (nextProjectId) => set({ activeProjectId: nextProjectId, selection: EMPTY_SELECTION }),
   adoptProject: (realProjectId, projectName) =>
     set((state) => {
       const alreadyPresent = state.projects.some((project) => project.project_id === realProjectId);
       const projects = alreadyPresent
         ? state.projects
         : [...state.projects, { project_id: realProjectId, project_name: projectName }];
-      // Reason: switching projects invalidates the prior project's scenes; clear them so the
-      // UI never shows stale slots until the new project's Generate lands.
-      return { projects, activeProjectId: realProjectId, scenes: [] };
+      // Reason: switching projects invalidates the prior project's scenes AND its slot
+      // selection; clear both so the UI never shows stale slots or points the chat snapshot
+      // at a slot from the previous project.
+      return { projects, activeProjectId: realProjectId, scenes: [], selection: EMPTY_SELECTION };
     }),
   addProject: (projectName) =>
     set((state) => {
@@ -171,4 +242,7 @@ export const useStudioState = create<StudioState>((set) => ({
       })),
     }),
   setScenes: (nextScenes) => set({ scenes: nextScenes }),
+  setSelection: (nextSelection) =>
+    set((state) => ({ selection: { ...state.selection, ...nextSelection } })),
+  clearSelection: () => set({ selection: EMPTY_SELECTION }),
 }));
