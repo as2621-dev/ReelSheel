@@ -135,6 +135,31 @@ export async function listScenesByProject(
   return (data as SceneRow[]).map(mapRowToScene);
 }
 
+/**
+ * Delete every scene for a project (project-scoped).
+ *
+ * Used by the Generate route to make re-generation **replace, not duplicate**: all of a
+ * project's existing scenes are cleared before the new `N` are inserted. Scoped by
+ * `project_id` and gated by RLS via the cookie-bound client, so it can only ever touch the
+ * caller's own project.
+ *
+ * @param projectId The project whose scenes to clear.
+ * @param client Optional Supabase client (defaults to the server client).
+ */
+export async function deleteScenesByProject(projectId: string, client?: SupabaseClient): Promise<void> {
+  const supabase = client ?? (await createSupabaseServerClient());
+  const { error } = await supabase.from("scenes").delete().eq("project_id", projectId);
+
+  if (error) {
+    logger.error("delete_scenes_by_project_failed", {
+      projectId,
+      error_message: error.message,
+      fix_suggestion: "Confirm the project exists and is owned by the caller (RLS).",
+    });
+    throw new Error(`deleteScenesByProject failed: ${error.message}`);
+  }
+}
+
 /** Mutable scene fields (the AI-authored / user-edited content). */
 export interface UpdateSceneInput {
   sceneTitle?: string;

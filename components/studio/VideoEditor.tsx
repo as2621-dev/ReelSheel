@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Chip, ChipStyles, type ChipStatus } from "@/components/ui/Chip";
 import { Icon } from "@/lib/icons";
 import { buildClips } from "@/lib/pipeline-math";
+import { useProjectPipeline } from "@/lib/studio/useProjectPipeline";
 import { useStudioState } from "@/lib/studio/useStudioState";
 
 /**
@@ -113,15 +114,33 @@ function PauseGlyph(): React.JSX.Element {
   );
 }
 
+/** The minimal slot shape the editor lays out: a 1-based index + an untrimmed source duration. */
+interface SourceClip {
+  clipIndex: number;
+  durationSeconds: number;
+}
+
 export default function VideoEditor(): React.JSX.Element {
   const clipCount = useStudioState((state) => state.clipCount);
   const reelLen = useStudioState((state) => state.reelLen);
+  // Real scaffolded clip rows for the active project (Phase 4 SP4), live via Realtime.
+  const { clips: liveClips, hasActiveProject } = useProjectPipeline();
 
   const reelSeconds = reelLengthToSeconds(reelLen);
 
-  // Reuse pipeline-math.buildClips for the per-clip duration (`reelSec / clipCount`) — Rule 2/8:
-  // do not reimplement the slot arithmetic that Phase 2 already shipped and unit-tested.
-  const sourceClips = useMemo(() => buildClips(clipCount, reelSeconds), [clipCount, reelSeconds]);
+  // Source clips come from the REAL scaffolded rows when a project is active (slot order, real
+  // per-clip durations); otherwise fall back to pipeline-math.buildClips against the store
+  // `clipCount`/`reelLen` placeholder so `/studio` renders for a brand-new session. Either way the
+  // per-clip duration is the canonical `reelSec / clipCount` slot math (Rule 2/8 — never inlined).
+  const sourceClips = useMemo<SourceClip[]>(() => {
+    if (hasActiveProject && liveClips.length > 0) {
+      return liveClips.map((clip) => ({ clipIndex: clip.clipIndex, durationSeconds: clip.durationSeconds }));
+    }
+    return buildClips(clipCount, reelSeconds).map((clip) => ({
+      clipIndex: clip.clipIndex,
+      durationSeconds: clip.durationSeconds,
+    }));
+  }, [hasActiveProject, liveClips, clipCount, reelSeconds]);
 
   // Local trim window per clip (no store field — Phase 3 keeps trim local; see file docstring).
   const [trims, setTrims] = useState<ClipTrim[]>(() =>

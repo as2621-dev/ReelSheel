@@ -1,0 +1,219 @@
+/**
+ * Claude Agent SDK judgment layer (reference/integrations.md, reference/api-contracts.md).
+ *
+ * Three typed, near-pure judgment functions built on `@anthropic-ai/claude-agent-sdk`'s
+ * `query()`:
+ *   - `brainstormReply(messages)`   → assistant reply text
+ *   - `writeScript(idea, reelSec, clipCount)` → script text
+ *   - `breakdownScenes(script, clipCount)`    → exactly `clipCount` validated scenes
+ *
+ * **No API key in source.** The SDK auto-inherits auth from the environment
+ * (`CLAUDE_CODE_OAUTH_TOKEN` in dev → `ANTHROPIC_API_KEY` in prod); we never read or pass
+ * a key here (reference/claude-agent-sdk-automation.md — ToS hard boundary). Only the
+ * judgment lives here; the deterministic slot index + span label are computed in code
+ * (CLAUDE.md Rule 5), and the scene breakdown is JSON-constrained + Zod-validated.
+ */
+
+import { query, type Options } from "@anthropic-ai/claude-agent-sdk";
+import { logger } from "../logger";
+import {
+  BRAINSTORM_SYSTEM_PROMPT,
+  BREAKDOWN_SCENES_SYSTEM_PROMPT,
+  WRITE_SCRIPT_SYSTEM_PROMPT,
+  buildBreakdownScenesUserPrompt,
+  buildWriteScriptUserPrompt,
+} from "./prompts";
+import { buildSceneBreakdownSchema, type GeneratedScene } from "./schemas";
+
+/**
+ * Latest capable Claude model at build time (master-plan open question #6; the
+ * `/claude-api` skill is the live reference). One-line change point when a newer model
+ * ships.
+ */
+const CLAUDE_MODEL = "claude-opus-4-8";
+
+/** A single chat turn passed to `brainstormReply`. */
+export interface BrainstormMessage {
+  role: "user" | "assistant";
+  /** Plain-text body (the chat stores `body` as plain text — api-contracts.md). */
+  body: string;
+}
+
+/**
+ * Run a single `query()` to completion and return its final assistant text.
+ *
+ * The SDK yields a stream of `SDKMessage`s and emits a terminal `type: "result"` message
+ * carrying the full text in `result`. We drain to that message rather than concatenating
+ * deltas. A `subtype: "error_*"` result, or no result at all, throws loudly (Rule 12).
+ *
+ * Each call is one-shot (`maxTurns: 1`) with no tools — these are pure text-judgment
+ * steps, not agentic tool loops.
+ *
+ * @param prompt The fully-rendered user prompt.
+ * @param systemPrompt The system prompt that sets the role/rules for this step.
+ * @param eventName Structured-log event name for tracing this judgment call.
+ * @returns The model's final text output.
+ */
+async function runTextQuery(prompt: string, systemPrompt: string, eventName: string): Promise<string> {
+  const options: Options = {
+    model: CLAUDE_MODEL,
+    systemPrompt,
+    maxTurns: 1,
+    // Reason: text judgment only — no file/bash tools, and no project settings files
+    // should leak into these product calls.
+    allowedTools: [],
+    settingSources: [],
+  };
+
+  let resultText: string | null = null;
+
+  try {
+    for await (const message of query({ prompt, options })) {
+      if (message.type === "result") {
+        if (message.subtype !== "success") {
+          throw new Error(`Claude query returned error result: ${message.subtype}`);
+        }
+        resultText = message.result;
+      }
+    }
+  } catch (error) {
+    logger.error(`${eventName}_failed`, {
+      model: CLAUDE_MODEL,
+      error_message: error instanceof Error ? error.message : String(error),
+      fix_suggestion:
+        "Verify CLAUDE_CODE_OAUTH_TOKEN (dev) or ANTHROPIC_API_KEY (prod) is set and the SDK can reach the model.",
+    });
+    throw error;
+  }
+
+  if (resultText === null) {
+    logger.error(`${eventName}_failed`, {
+      model: CLAUDE_MODEL,
+      error_message: "query produced no result message",
+      fix_suggestion: "The SDK stream ended without a success result; check SDK version and auth.",
+    });
+    throw new Error("Claude query produced no result message");
+  }
+
+  return resultText.trim();
+}
+
+/**
+ * Generate the next assistant brainstorm reply from the conversation so far.
+ *
+ * @param messages The chat history in order (user/assistant turns).
+ * @returns The assistant's plain-text reply.
+ *
+ * @example
+ *   const reply = await brainstormReply([
+ *     { role: "user", body: "I want a reel about cold brew at home." },
+ *   ]);
+ */
+export async function brainstormReply(messages: BrainstormMessage[]): Promise<string> {
+  logger.info("brainstorm_reply_started", { messageCount: messages.length });
+
+  // The transcript is rendered into a single prompt; the latest user turn is the ask and
+  // prior turns are context. (M1 returns the whole reply — streaming is a later add.)
+  const transcript = messages
+    .map((message) => `${message.role === "user" ? "User" : "Assistant"}: ${message.body}`)
+    .join("\n\n");
+
+  const reply = await runTextQuery(transcript, BRAINSTORM_SYSTEM_PROMPT, "brainstorm_reply");
+  logger.info("brainstorm_reply_completed", { replyLength: reply.length });
+  return reply;
+}
+
+/**
+ * Write a reel script from a brainstormed idea, sized to the reel length and structured
+ * as exactly `clipCount` beats (one per clip).
+ *
+ * @param idea The concept to script.
+ * @param reelLengthSeconds Reel length in seconds (10..60).
+ * @param clipCount Number of clips/beats (2..6).
+ * @returns The script text.
+ *
+ * @example
+ *   const script = await writeScript("cold brew at home", 30, 3);
+ */
+export async function writeScript(idea: string, reelLengthSeconds: number, clipCount: number): Promise<string> {
+  logger.info("write_script_started", { reelLengthSeconds, clipCount });
+  const prompt = buildWriteScriptUserPrompt(idea, reelLengthSeconds, clipCount);
+  const script = await runTextQuery(prompt, WRITE_SCRIPT_SYSTEM_PROMPT, "write_script");
+  logger.info("write_script_completed", { scriptLength: script.length });
+  return script;
+}
+
+/**
+ * Compute the deterministic display span label for a scene slot (CLAUDE.md Rule 5 —
+ * this is arithmetic, not judgment). Evenly divides the reel across the clips so each
+ * scene shows e.g. "0–15s". Rounds to whole seconds for a clean label.
+ *
+ * @param sceneIndex 1-based slot index.
+ * @param reelLengthSeconds Total reel length.
+ * @param clipCount Number of clips.
+ * @returns A label like "0–15s".
+ */
+function spanLabelForScene(sceneIndex: number, reelLengthSeconds: number, clipCount: number): string {
+  const perClip = reelLengthSeconds / clipCount;
+  const startSeconds = Math.round(perClip * (sceneIndex - 1));
+  const endSeconds = Math.round(perClip * sceneIndex);
+  return `${startSeconds}–${endSeconds}s`;
+}
+
+/**
+ * Break a finished script into exactly `clipCount` scenes (one per clip).
+ *
+ * The model returns JSON `{ scenes: [{ sceneTitle, sceneDescription }] }`; we parse it,
+ * validate with a Zod schema that **enforces the exact scene count** (the 1:1:1 invariant
+ * — a wrong count throws), then enrich each scene with its deterministic `sceneIndex`
+ * (1..N) and `sceneSpanLabel`. Sub-phase 3 persists the result via `lib/data/scenes.ts`.
+ *
+ * @param script The finished script text.
+ * @param clipCount The exact number of scenes to produce (2..6).
+ * @param reelLengthSeconds Reel length, used only to compute span labels (default 60).
+ * @returns Exactly `clipCount` validated, enriched scenes in playback order.
+ * @throws If the JSON is malformed, the shape is wrong, or the scene count !== clipCount.
+ *
+ * @example
+ *   const scenes = await breakdownScenes(script, 4, 60);
+ *   scenes.length; // 4
+ *   scenes[0].sceneIndex; // 1
+ */
+export async function breakdownScenes(
+  script: string,
+  clipCount: number,
+  reelLengthSeconds = 60,
+): Promise<GeneratedScene[]> {
+  logger.info("breakdown_scenes_started", { clipCount, reelLengthSeconds });
+
+  const prompt = buildBreakdownScenesUserPrompt(script, clipCount);
+  const rawText = await runTextQuery(prompt, BREAKDOWN_SCENES_SYSTEM_PROMPT, "breakdown_scenes");
+
+  let parsedJson: unknown;
+  try {
+    parsedJson = JSON.parse(rawText);
+  } catch (error) {
+    logger.error("breakdown_scenes_failed", {
+      clipCount,
+      error_message: `model output was not valid JSON: ${error instanceof Error ? error.message : String(error)}`,
+      fix_suggestion: "The model must return JSON only; tighten BREAKDOWN_SCENES_SYSTEM_PROMPT if it adds prose.",
+    });
+    throw new Error("breakdownScenes: model output was not valid JSON");
+  }
+
+  // Zod throws on malformed shape OR wrong scene count — both are hard failures.
+  const breakdown = buildSceneBreakdownSchema(clipCount).parse(parsedJson);
+
+  const scenes: GeneratedScene[] = breakdown.scenes.map((scene, arrayIndex) => {
+    const sceneIndex = arrayIndex + 1;
+    return {
+      sceneIndex,
+      sceneTitle: scene.sceneTitle,
+      sceneDescription: scene.sceneDescription,
+      sceneSpanLabel: spanLabelForScene(sceneIndex, reelLengthSeconds, clipCount),
+    };
+  });
+
+  logger.info("breakdown_scenes_completed", { sceneCount: scenes.length });
+  return scenes;
+}

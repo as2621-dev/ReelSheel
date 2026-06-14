@@ -3,7 +3,9 @@
 import { Fragment, useState } from "react";
 import { ImagePromptCard, type KeyframeStatus } from "@/components/studio/ImagePromptCard";
 import { MediaCard, MediaCardStyles } from "@/components/ui/MediaCard";
+import { useProjectPipeline } from "@/lib/studio/useProjectPipeline";
 import { useStudioState } from "@/lib/studio/useStudioState";
+import type { PipelineStatus } from "@/types/database";
 
 /**
  * FrameColumns — the `N` keyframe columns at the bottom of the pipeline (right panel).
@@ -75,25 +77,58 @@ function nextKeyframeStatus(current: KeyframeStatus): KeyframeStatus {
   return "blank";
 }
 
+/**
+ * Map a DB `frames.status` (`PipelineStatus`) to the column's visual `KeyframeStatus`.
+ *
+ * The pipeline lifecycle (`blank → queued → rendering → done → failed`) collapses onto the
+ * card's three visual states: anything in flight (`queued`/`rendering`) shows the spinner
+ * (`gen`); `done` shows the image; everything else (incl. `failed` at M1, no media yet) reads
+ * `blank`. M2 wires a distinct failed treatment.
+ */
+function frameStatusToKeyframeStatus(status: PipelineStatus): KeyframeStatus {
+  if (status === "done") return "done";
+  if (status === "queued" || status === "rendering") return "gen";
+  return "blank";
+}
+
 export default function FrameColumns(): React.JSX.Element {
   const clipCount = useStudioState((state) => state.clipCount);
+  // Real scaffolded keyframe rows for the active project (Phase 4 SP4), live via Realtime.
+  const { frames, hasActiveProject } = useProjectPipeline();
 
-  // Reason: per-keyframe status is local placeholder state (no store field in Phase 3). Keyed by
-  // column index; entries beyond the current clipCount are simply ignored when clipCount shrinks,
-  // and missing entries fall back to the per-index seed so a freshly-added column isn't blank-only.
+  // Reason: per-keyframe status is LOCAL placeholder state for the Play toggle (no real keyframe
+  // generation until M2). Keyed by column index; when a real project is active the DB
+  // `frames.status` seeds the visual state and live Realtime updates flow through it. Without a
+  // local override the column reflects the persisted status; clicking Play cycles a local preview.
   const [statusByFrameIndex, setStatusByFrameIndex] = useState<Record<number, KeyframeStatus>>({});
 
+  // Column count comes from the REAL frame rows once they exist; otherwise it falls back to the
+  // store `clipCount` placeholder so `/studio` still renders for a brand-new session AND during the
+  // brief window before a freshly-generated project's scaffold rows arrive over Realtime.
+  const hasRealRows = hasActiveProject && frames.length > 0;
+  const columnCount = hasRealRows ? frames.length : clipCount;
+
+  // Persisted DB status per column (slot order) when real rows exist — drives the initial visual
+  // state and live Realtime updates; the local toggle below can override it (placeholder Play).
+  const dbStatusOfFrame = (frameIndex: number): KeyframeStatus | undefined => {
+    const frameRow = frames[frameIndex];
+    return frameRow ? frameStatusToKeyframeStatus(frameRow.status) : undefined;
+  };
+
+  const seedOrDbStatus = (frameIndex: number): KeyframeStatus =>
+    hasRealRows ? (dbStatusOfFrame(frameIndex) ?? "blank") : seedStatusForFrame(frameIndex);
+
   const statusOfFrame = (frameIndex: number): KeyframeStatus =>
-    statusByFrameIndex[frameIndex] ?? seedStatusForFrame(frameIndex);
+    statusByFrameIndex[frameIndex] ?? seedOrDbStatus(frameIndex);
 
   const toggleFrameStatus = (frameIndex: number): void => {
     setStatusByFrameIndex((current) => ({
       ...current,
-      [frameIndex]: nextKeyframeStatus(current[frameIndex] ?? seedStatusForFrame(frameIndex)),
+      [frameIndex]: nextKeyframeStatus(current[frameIndex] ?? seedOrDbStatus(frameIndex)),
     }));
   };
 
-  const frameIndexes = Array.from({ length: clipCount }, (_, index) => index);
+  const frameIndexes = Array.from({ length: columnCount }, (_, index) => index);
 
   return (
     <div style={{ display: "flex", alignItems: "stretch", flex: 1, minHeight: 0 }}>

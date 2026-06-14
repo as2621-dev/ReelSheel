@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import type { ConversationMessage } from "@/lib/data/messages";
+import type { Scene } from "@/lib/data/scenes";
 
 /**
  * useStudioState — the single shared source of truth for the ReelSheel Studio (Phase 3).
@@ -57,6 +59,12 @@ export interface StudioState {
   activeProjectId: string;
   /** Mock conversation bubbles shown in the chat panel. */
   messages: StudioMessage[];
+  /**
+   * Generated scenes for the active project (Phase 4 SP3), loaded from `POST /api/generate`.
+   * One per clip slot (`sceneIndex` 1..clipCount). SP4 binds the frame columns to the real
+   * pipeline rows; this surfaces the AI-authored scene briefs immediately after Generate.
+   */
+  scenes: Scene[];
 
   /** Set the clip count (rebuilds the pipeline to N columns / N clips). */
   setClipCount: (nextClipCount: ClipCount) => void;
@@ -66,8 +74,30 @@ export interface StudioState {
   setActiveProject: (nextProjectId: string) => void;
   /** Append a new project and make it active; returns nothing (mock-only for Phase 3). */
   addProject: (projectName: string) => void;
+  /**
+   * Adopt a real Supabase project (Phase 4 SP3): insert it into the rail with its DB-issued
+   * uuid and make it active. Used when Generate bootstraps a real project because the active
+   * project id is still a mock (non-uuid) rail entry. Idempotent on id — re-adopting an
+   * already-present project just re-activates it.
+   */
+  adoptProject: (realProjectId: string, projectName: string) => void;
   /** Append a message to the conversation (used when chat→script lands in M1). */
   addMessage: (message: Omit<StudioMessage, "message_id">) => void;
+  /**
+   * Replace the conversation with messages loaded from Supabase (Phase 4).
+   *
+   * Maps each DB row's `role`/`body` onto the UI's `message_role`/`message_text` contract
+   * (`user` → `me`, `assistant` → `ai`) so the chat panel renders real persisted turns
+   * without changing the `StudioMessage` shape the rest of the studio depends on.
+   */
+  setMessagesFromDb: (dbMessages: ConversationMessage[]) => void;
+  /** Replace the active project's scenes with the set returned by `POST /api/generate`. */
+  setScenes: (nextScenes: Scene[]) => void;
+}
+
+/** Map a DB conversation role to the UI bubble role (`user` → `me`, `assistant` → `ai`). */
+function mapDbRoleToMessageRole(dbRole: ConversationMessage["role"]): MessageRole {
+  return dbRole === "user" ? "me" : "ai";
 }
 
 /** Default project list — lifted from the prototype's `projects` array (cc-studio.jsx). */
@@ -78,31 +108,6 @@ const DEFAULT_PROJECTS: StudioProject[] = [
   { project_id: "proj-neon-arcade-nights", project_name: "Neon arcade nights" },
   { project_id: "proj-slow-morning-pour-over", project_name: "Slow morning pour-over" },
   { project_id: "proj-city-rain-warm-window", project_name: "City rain, warm window" },
-];
-
-/** Default mock conversation — ported from the prototype's `.cc-msg` bubbles (cc-studio.jsx). */
-const DEFAULT_MESSAGES: StudioMessage[] = [
-  {
-    message_id: "msg-1",
-    message_role: "me",
-    message_text: "a day in the life of a cozy autumn coffee shop barista — warm, cinematic, unhurried",
-  },
-  {
-    message_id: "msg-2",
-    message_role: "ai",
-    message_text: "Here's a 60s script — a hook, a build, the payoff, and a soft end card.",
-  },
-  {
-    message_id: "msg-3",
-    message_role: "me",
-    message_text: "Love it. Make the lighting warmer and keep it unhurried.",
-  },
-  {
-    message_id: "msg-4",
-    message_role: "ai",
-    message_text:
-      "Done — warmer grade across every shot. The storyboard's on the right; tweak any prompt or drag references onto a frame.",
-  },
 ];
 
 /**
@@ -123,11 +128,25 @@ export const useStudioState = create<StudioState>((set) => ({
   reelLen: "60s",
   projects: DEFAULT_PROJECTS,
   activeProjectId: DEFAULT_PROJECTS[0].project_id,
-  messages: DEFAULT_MESSAGES,
+  // Reason: messages are now loaded from Supabase per active project (Phase 4); the chat
+  // panel populates this via `setMessagesFromDb` on mount / project switch.
+  messages: [],
+  // Reason: scenes are populated by Generate (POST /api/generate); empty until then.
+  scenes: [],
 
   setClipCount: (nextClipCount) => set({ clipCount: nextClipCount }),
   setReelLen: (nextReelLen) => set({ reelLen: nextReelLen }),
   setActiveProject: (nextProjectId) => set({ activeProjectId: nextProjectId }),
+  adoptProject: (realProjectId, projectName) =>
+    set((state) => {
+      const alreadyPresent = state.projects.some((project) => project.project_id === realProjectId);
+      const projects = alreadyPresent
+        ? state.projects
+        : [...state.projects, { project_id: realProjectId, project_name: projectName }];
+      // Reason: switching projects invalidates the prior project's scenes; clear them so the
+      // UI never shows stale slots until the new project's Generate lands.
+      return { projects, activeProjectId: realProjectId, scenes: [] };
+    }),
   addProject: (projectName) =>
     set((state) => {
       const newProject: StudioProject = {
@@ -143,4 +162,13 @@ export const useStudioState = create<StudioState>((set) => ({
     set((state) => ({
       messages: [...state.messages, { ...message, message_id: generateClientId("msg") }],
     })),
+  setMessagesFromDb: (dbMessages) =>
+    set({
+      messages: dbMessages.map((dbMessage) => ({
+        message_id: dbMessage.messageId,
+        message_role: mapDbRoleToMessageRole(dbMessage.role),
+        message_text: dbMessage.body,
+      })),
+    }),
+  setScenes: (nextScenes) => set({ scenes: nextScenes }),
 }));

@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 import { MiniDropdown, MiniDropdownStyles } from "@/components/ui/MiniDropdown";
+import type { Project } from "@/lib/data/projects";
+import type { Scene } from "@/lib/data/scenes";
+import { logger } from "@/lib/logger";
 import {
   type ClipCount,
   type ReelLength,
@@ -52,6 +55,14 @@ const REEL_LENGTH_OPTIONS: readonly ReelLength[] = ["10s", "15s", "20s", "30s", 
 
 /** Clip-count options as display strings (MiniDropdown is string-typed). */
 const CLIP_COUNT_OPTIONS: readonly string[] = ["2", "3", "4", "5", "6"];
+
+/** A project id only hits the API once it's a real Supabase uuid (mock rail ids are not). */
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Parse a reel-length option string (e.g. "60s") into whole seconds for the API body. */
+function parseReelSeconds(reelLen: ReelLength): number {
+  return Number.parseInt(reelLen, 10);
+}
 
 /**
  * Hash a reference id into a stable hue (0–359), ported verbatim from the prototype's
@@ -210,9 +221,85 @@ export default function Composer(): React.JSX.Element {
   const clipCount = useStudioState((state) => state.clipCount);
   const setReelLen = useStudioState((state) => state.setReelLen);
   const setClipCount = useStudioState((state) => state.setClipCount);
+  const activeProjectId = useStudioState((state) => state.activeProjectId);
+  const scenes = useStudioState((state) => state.scenes);
+  const adoptProject = useStudioState((state) => state.adoptProject);
+  const setScenes = useStudioState((state) => state.setScenes);
 
   // Reason: references have no store field (composer-only in Phase 3) — keep them local.
   const [library, setLibrary] = useState<ReferenceItem[]>(DEFAULT_LIBRARY);
+  const [isGenerating, setIsGenerating] = useState(false);
+
+  /**
+   * Ensure a real Supabase project is active. The projects rail still seeds mock (non-uuid)
+   * ids; Generate needs a real uuid, so if the active project isn't one we create one via
+   * `POST /api/projects` and adopt its id before generating.
+   *
+   * @returns The real project uuid to generate against, or `null` if creation failed.
+   */
+  async function ensureRealProjectId(): Promise<string | null> {
+    if (UUID_PATTERN.test(activeProjectId)) {
+      return activeProjectId;
+    }
+    const response = await fetch("/api/projects", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    if (!response.ok) {
+      logger.error("composer_create_project_failed", {
+        status: response.status,
+        fix_suggestion: "Confirm the session; a project is required before generating.",
+      });
+      return null;
+    }
+    const payload = (await response.json()) as { project: Project };
+    adoptProject(payload.project.projectId, payload.project.projectName);
+    return payload.project.projectId;
+  }
+
+  /**
+   * Generate handler: bootstrap a real project if needed, then `POST /api/generate` with the
+   * current reel config; on success surface the returned scenes via the store.
+   */
+  async function handleGenerate(): Promise<void> {
+    if (isGenerating) {
+      return;
+    }
+    setIsGenerating(true);
+    try {
+      const projectId = await ensureRealProjectId();
+      if (!projectId) {
+        return;
+      }
+      const response = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          projectId,
+          reelSec: parseReelSeconds(reelLen),
+          clipCount,
+        }),
+      });
+      if (!response.ok) {
+        logger.error("composer_generate_failed", {
+          projectId,
+          status: response.status,
+          fix_suggestion: "Confirm the session, project ownership, and Claude SDK auth.",
+        });
+        return;
+      }
+      const payload = (await response.json()) as { scenes: Scene[] };
+      setScenes(payload.scenes);
+    } catch (generateError) {
+      logger.error("composer_generate_threw", {
+        error_message: generateError instanceof Error ? generateError.message : "unknown error",
+        fix_suggestion: "Check the /api/generate handler and network connectivity.",
+      });
+    } finally {
+      setIsGenerating(false);
+    }
+  }
 
   function addReferenceToLibrary(): void {
     setLibrary((currentLibrary) => {
@@ -318,6 +405,8 @@ export default function Composer(): React.JSX.Element {
           type="button"
           title="Generate"
           aria-label="Generate"
+          disabled={isGenerating}
+          onClick={() => void handleGenerate()}
           style={{
             marginLeft: "auto",
             width: 34,
@@ -329,7 +418,8 @@ export default function Composer(): React.JSX.Element {
             color: "#fff",
             display: "grid",
             placeItems: "center",
-            cursor: "pointer",
+            cursor: isGenerating ? "default" : "pointer",
+            opacity: isGenerating ? 0.6 : 1,
             boxShadow: "0 2px 10px -3px color-mix(in oklab, var(--accent) 60%, transparent)",
           }}
         >
@@ -346,6 +436,40 @@ export default function Composer(): React.JSX.Element {
           />
         </button>
       </div>
+
+      {/* generated scenes — surfaced after Generate (SP3). SP4 rebinds the frame columns to
+          the real pipeline rows; this gives immediate feedback that the script + scenes saved. */}
+      {scenes.length > 0 && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <div style={{ fontSize: 11.5, fontWeight: 800, color: "var(--text-2)" }}>
+            Scenes ({scenes.length})
+          </div>
+          {scenes.map((scene) => (
+            <div
+              key={scene.sceneId}
+              style={{
+                border: "1px solid var(--border)",
+                borderRadius: 9,
+                background: "var(--surface)",
+                padding: "7px 10px",
+                display: "flex",
+                flexDirection: "column",
+                gap: 2,
+              }}
+            >
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                <span style={{ fontSize: 12.5, fontWeight: 700, color: "var(--text)" }}>
+                  {scene.sceneIndex}. {scene.sceneTitle}
+                </span>
+                <span style={{ fontSize: 11, color: "var(--text-2)", flex: "none" }}>{scene.sceneSpanLabel}</span>
+              </div>
+              <span style={{ fontSize: 12, lineHeight: 1.45, color: "var(--text-2)" }}>
+                {scene.sceneDescription}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
