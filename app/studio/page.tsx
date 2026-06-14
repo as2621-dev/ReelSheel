@@ -1,16 +1,17 @@
 import { StudioFrame } from "@/components/StudioFrame";
+import { StudioLayout } from "@/components/studio/StudioLayout";
 
 /**
  * `/studio` — the ReelSheel Studio shell.
  *
- * For Phase 1 this renders the scale-to-fit 1440×900 artboard with its header only; the real
- * three-column Studio body (rail / chat / pipeline) arrives in Phase 3. The frame body is left
- * empty (an `--bg` canvas) deliberately.
+ * Renders the scale-to-fit 1440×900 artboard (header + body). Phase 3 fills the body with
+ * the three-column {@link StudioLayout} (projects rail / chat + composer / pipeline), driven
+ * by the shared `useStudioState` store.
  */
 export default function StudioPage() {
   return (
     <StudioFrame>
-      <div style={{ flex: 1, minHeight: 0, background: "var(--bg)" }} />
+      <StudioLayout />
     </StudioFrame>
   );
 }
