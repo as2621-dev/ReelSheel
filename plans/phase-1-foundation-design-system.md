@@ -64,8 +64,9 @@ No shadcn/ui — primitives are hand-rolled to match the prototype faithfully (r
 
 **Product lens:** PASS. Phase 1 ships no user-facing brief capability by itself, but it's the unavoidable
 substrate for every MVP capability. It chases nothing outside the brief (no shadcn gold-plating — explicitly
-cut). The brief's riskiest assumption (Seedance seam continuity) is a generation-pipeline risk that cannot be
-reached until M2/M3 (frames/clips don't exist yet); forcing it into Phase 1 would invert the dependency order.
+cut). The brief's riskiest assumption (Seedance i2v clip coherence across cuts) is a generation-pipeline risk
+that cannot be reached until M2/M3 (frames/clips don't exist yet); forcing it into Phase 1 would invert the
+dependency order.
 The master plan deliberately tests it via the M3 2-clip spike — surfaced here, not papered over (Rule 12).
 
 **Engineering lens:** PASS. All files are within the chosen stack (Next/TS/Tailwind). Each DoD is

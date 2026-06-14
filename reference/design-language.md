@@ -50,12 +50,19 @@ green film-strip mark.
 
 ## Typography
 - **Sans:** `Plus Jakarta Sans` (400/500/600/700/800) — everything.
-- **Mono:** `JetBrains Mono` (400/500/600) — `--mono` — labels, timecodes, frame tags (F0…), tech chips.
+- **Mono:** `JetBrains Mono` (400/500/600) — `--mono` — labels, timecodes, frame tags (F1…), tech chips.
 - Import: `https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:ital,wght@0,400..800&family=JetBrains+Mono:wght@400..600&display=swap`
 - Scale (from prototype): wordmark 17px/800; panel titles 12.5px/800; body/bubble 13.5px/1.55; prompt text
   11px/1.5; mono labels 8–9.5px uppercase tracking .07em; frame tag 11px/800 tracking .1em accent-strong.
 
 ## Layout (fixed 1440×900 desktop, scale-to-fit, never mobile)
+
+> **⚠ Architecture deviation from `cc-studio.jsx` (Rule 7).** The prototype was drawn for the old **seam
+> model** (`N+1` keyframes, `F0…FN`, clip tag `F(i)→F(i+1)`). ReelSheel adopts the **4-keyframe pipeline**:
+> **`N` keyframes** (one per clip, 1:1), tags `F1…FN`, **no seam labels**. Port everything else faithfully
+> (tokens, dimensions, components, interactions); only the frame-column count, tag values, and clip labels
+> change. The structural lines below already reflect the new `N`-keyframe model.
+
 The whole app renders into a 1440×900 frame centered and scaled by
 `min(window.innerWidth/1440, window.innerHeight/900)` (see `StudioApp` in `cc-studio.jsx`). Background behind
 the frame is `#e8e6e1`; frame has `--shadow-lg`, radius 14, overflow hidden.
@@ -80,18 +87,20 @@ the frame is `#e8e6e1`; frame has `--shadow-lg`, radius 14, overflow hidden.
      - **Reel editor** (`VideoEditor`) card (radius 16, border, `--shadow`): body is `display:flex` of a
        **timeline** (left, flex:1) and a **preview monitor** (right, `order:2`, width 190). Timeline: a
        ruler row of mono timecodes; a track (`--surface-2`, radius 10, minHeight 150) with clip segments
-       laid end-to-end. Each segment shows a sprocket fill, label (`C1`…), `F0→F1` tag, a status chip, a
-       duration `Xs`, and **two green trim handles** (13px wide, `ew-resize`) for in/out points; trimmed tail
+       laid end-to-end. Each segment shows a sprocket fill, label (`C1`…), its scene tag (`S1`…), a status
+       chip, a duration `Xs`, and **two green trim handles** (13px wide, `ew-resize`) for in/out points; trimmed tail
        shows a hatched "trimmed" zone; a draggable playhead scrubs. Preview monitor: a mono timecode row
        `0:05 / 0:30` + an export icon button (`layers` icon, accent), then a 9:16 player (`#1f2921` bg) with
        a centered round play/pause button.
      - 1px divider.
-     - **Frame columns** (`FrameColumns`): a horizontal flex of N+1 columns separated by 1.5px **dashed**
-       vertical dividers (margin 0 18px). Each column, centered, gap 16: a mono **frame tag** (`F0`…,
-       accent-strong); a **9:16 `MediaCard`** (the keyframe image, MH=132 tall, MW=round(132*9/16)≈74); and
-       an **image-prompt card** (flex:1, white, radius 12) containing — top: an inline removable
-       **references-used** row (drop target, mono "drag references here" hint when empty); middle: an
-       editable prompt `textarea` (11px); bottom-right: a round green **Play** button (generate this frame).
+     - **Frame columns** (`FrameColumns`): a horizontal flex of **N** columns (one keyframe per clip,
+       `= clipCount`) separated by 1.5px **dashed** vertical dividers (margin 0 18px). Each column, centered,
+       gap 16: a mono **frame tag** (`F1`…, accent-strong); a **9:16 `MediaCard`** (the keyframe image,
+       MH=132 tall, MW=round(132*9/16)≈74); and an **image-prompt card** (flex:1, white, radius 12)
+       containing — top: an inline removable **references-used** row (drop target, mono "drag references
+       here" hint when empty; refs carry a role: face/pose/style/product/background/composition); middle: an
+       editable Nano-Banana-Pro prompt `textarea` (11px); bottom-right: a round green **Play** button
+       (generate this keyframe).
 
 ## Component anatomy & states
 - **9:16 media (`MediaCard` / `.cc-media`):** three states by background only (no status tag):
@@ -109,12 +118,15 @@ the frame is `#e8e6e1`; frame has `--shadow-lg`, radius 14, overflow hidden.
   optional ✕ remove badge. The same swatch appears in the library and inline in each frame's references row.
 
 ## Interaction rules (from the transcripts — honor these)
-- **Clip count & reel length drive everything:** choosing N clips builds N+1 frames + N editor clips; reel
-  length sets per-clip duration (`reelSec / clipCount`) and the ruler. Verified live in chat4.
+- **Clip count & reel length drive everything:** choosing N clips builds **N** keyframes + N editor clips
+  (1:1); reel length sets per-clip duration (`reelSec / clipCount`) and the ruler. Default 60s / 4 clips →
+  15s per clip (matches the pipeline default).
 - **References are persistent** (a library you pull from), per-project, draggable from the composer onto any
   frame's references row; removable with ✕. Style refs are conceptually "baked into all prompts."
-- **Per-frame Play** generates that frame's image above it (blank→spinner→image); plus an auto/"generate all".
-- **Seam labels:** F0 "opens S1", Fk "S k → S k+1", FN "closes SN". Clip tag `F(i)→F(i+1)`.
+- **Per-frame Play** generates that keyframe's image above it (blank→spinner→image); plus an auto/"generate
+  all" that submits all N keyframes as one Gemini Batch job.
+- **Keyframe labels:** `F(i)` is the single keyframe for scene/clip `i` (1:1). Clip tag is its scene (`S(i)`);
+  there is no `F(i)→F(i+1)` seam tag.
 - **Editor is intentionally simple:** trim in/out per clip, scrub, play. No split/zoom/sound (all removed
   across chats). Ripple-stitch (clips butt together, no gaps).
 

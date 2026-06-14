@@ -18,7 +18,7 @@ app/                      # Next.js App Router (routes, layouts, route handlers)
   studio/                 # the Studio screen
   api/                    # route handlers (enqueue tasks, fal webhooks)
 components/               # PascalCase UI components (the ported Studio pieces)
-lib/                      # supabase clients, fal client, anthropic client, logger, seam-math
+lib/                      # supabase clients, gemini + fal clients, anthropic client, logger, pipeline-math
 types/                    # shared types mirroring reference/api-contracts.md
 trigger/                  # Trigger.dev v4 tasks, one responsibility per file (<500 lines)
 supabase/                 # migrations, RLS policies
@@ -41,18 +41,18 @@ remotion/                 # the stitch composition
   (Rule 12). On generation failure, set the row `status='failed'` + `error_message` so the UI can offer redo.
 
 ## Model vs. code (Rule 5)
-- LLM only for judgment: brainstorm, script, scene/prompt/caption writing. Everything deterministic — seam
-  indexing, durations, clip↔frame mapping, ripple-trim math — is plain TS in `lib/` and unit-tested.
+- LLM only for judgment: brainstorm, script, scene/prompt/caption writing. Everything deterministic — slot
+  indexing, durations, clip↔frame (1:1) mapping, ripple-trim math — is plain TS in `lib/` and unit-tested.
 
 ## Comments
-- Self-documenting code first. Add `// Reason:` comments only for non-obvious *why* (e.g. the seam-index
-  off-by-one, fal queue TTL choices). No vacuous comments (slop scan will flag them).
+- Self-documenting code first. Add `// Reason:` comments only for non-obvious *why* (e.g. the slot-index
+  `kf_0i→clip_0i` mapping, fal/Gemini queue TTL choices). No vacuous comments (slop scan will flag them).
 
 ## UI fidelity
 - Match `reference/design-language.md` tokens exactly. Don't invent colors/spacing. The prototype in
   `documents/design-handoff/` is the visual spec — port it, don't reinterpret it.
 
-## Tests (only when requested per CLAUDE.md, but seam math is worth it)
-- Tests mirror source: `lib/seam-math.test.ts`. Encode *why* (Rule 9): a seam test must fail if the shared
-  end-frame/start-frame identity breaks. Mock fal/Anthropic/Supabase at the client boundary — never hit real
-  services.
+## Tests (only when requested per CLAUDE.md, but pipeline math is worth it)
+- Tests mirror source: `lib/pipeline-math.test.ts`. Encode *why* (Rule 9): a test must fail if the 1:1:1
+  scene→frame→clip mapping or the slot indexing (`clip[i].source_frame_index === i`) breaks. Mock
+  Gemini/fal/Anthropic/Supabase at the client boundary — never hit real services.

@@ -38,6 +38,9 @@ file's dependencies/inputs and matching against `.env.example`. Typical M1 map:
 | Foundation / UI / design / local-state | none |
 | Supabase / backend / auth | `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `DATABASE_URL` + a provisioned project |
 | Chat / script / Anthropic / LLM | `ANTHROPIC_API_KEY` (+ model id) |
+| Keyframes / image / Gemini Batch (M2) | `GEMINI_API_KEY` (Nano Banana Pro, `gemini-3-pro-image-preview`) |
+| Clips / video / Seedance / fal (M3) | `FAL_KEY` (Seedance 2.0 i2v) |
+| Stitch / export / Remotion (M4) | none (local render); `AWS_*` only if Remotion Lambda is chosen |
 
 Phases needing no secrets run unattended. Phases needing secrets are **gates**.
 

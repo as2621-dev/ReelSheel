@@ -12,7 +12,12 @@ the one-line answers you'll otherwise re-google mid-phase.
   `auth-helpers-nextjs`).
 - **Trigger.dev:** `@trigger.dev/sdk` **v4** only. `task` / `schemaTask` / `schedules.task`. The deprecated
   `client.defineJob` from v2/v3 must not appear anywhere. Use the Trigger MCP `search_docs` for current API.
-- **fal:** `@fal-ai/client` (queue API). **Remotion:** `@remotion/cli` + `@remotion/renderer` (or Lambda).
+- **Gemini (image, Stage 1):** Google Gen AI SDK `@google/genai` (or the Python `google-genai` used by the
+  vendored `batch_generate.py`). Model `gemini-3-pro-image-preview` ("Nano Banana Pro") via the **Batch API**.
+- **fal (video, Stage 2):** `@fal-ai/client` (queue API). Model `bytedance/seedance-2.0/[fast/]image-to-video`
+  (or `reference-to-video`).
+- **Remotion + FFmpeg (stitch, Stage 3):** `@remotion/cli` + `@remotion/renderer` (or Lambda); FFmpeg
+  (`ffmpeg` / `fluent-ffmpeg`) for the final `loudnorm` + mux pass.
 - **Anthropic:** `@anthropic-ai/sdk`.
 
 ## Claude model ids (judgment layer) — confirm latest at build time
@@ -23,16 +28,24 @@ the one-line answers you'll otherwise re-google mid-phase.
   of truth for ids, pricing, and tool-use params. Don't answer model questions from memory — check it.
 
 ## Gotchas
-- **fal is async.** Never `await` a fal generation inside a Next request handler — submit to the queue from a
-  Trigger task and update Supabase on completion. Inline calls will time out on Vercel.
-- **Signed URLs for fal.** fal pulls reference/keyframe images by URL; Storage buckets are private → generate
-  signed URLs with a TTL longer than the expected render time.
+- **Gemini Batch is async.** Stage 1 submits one batch job for all `N` keyframes; **persist
+  `project.gemini_batch_name`** and poll until succeeded (24h SLO, usually minutes) — don't block a request.
+  `response_modalities` must include `IMAGE`; SynthID watermark is always present; state "9:16 vertical" in
+  the prompt itself.
+- **fal is async.** Never `await` a fal (Seedance) generation inside a Next request handler — submit to the
+  queue from a Trigger task and update Supabase on completion. Inline calls will time out on Vercel.
+- **Signed URLs for generation.** Both Gemini (refs) and fal (keyframe `image_url`) pull images by URL;
+  Storage buckets are private → generate signed URLs with a TTL longer than the expected render time.
 - **Service role key is server-only.** It bypasses RLS. Use it solely in Trigger tasks / server routes that
   write generation results. Never import it into a client component.
 - **Realtime needs RLS that allows reads.** If the UI doesn't update, check the row's RLS read policy before
   blaming the subscription.
-- **Seam off-by-one.** Clips are 1-indexed (`C1…CN`), frames 0-indexed (`F0…FN`). `clip[i].start = frame[i-1]`,
-  `clip[i].end = frame[i]`. Centralize this in `lib/seam-math.ts`; never inline the arithmetic.
+- **Slot index is the spine.** `scenes`/`frames`/`clips` are all 1-indexed `1..N` and map **1:1:1**:
+  `clip[i].source_frame_index === i`; filenames `kf_0i → clip_0i → position i`. No `N+1`, no shared seam.
+  Centralize the arithmetic in `lib/pipeline-math.ts`; never inline it.
+- **Seedance prompt rules.** Never use the word **"fast"** in a prompt (worst quality-degrading token);
+  keep camera motion separate from subject motion; always add one lighting line + "preserve the composition
+  and colors of the input image". Locked: 9:16 / 480p / 15s / `generate_audio:false`.
 - **Reel ≤ 60s is a hard cap.** Enforce on stitch (sum of trimmed durations), not just in the UI dropdown.
 - **Scale-to-fit frame.** The prototype is a fixed 1440×900 artboard scaled to the viewport. Decide early in
   the UI phase whether production is a true fixed artboard (faithful) or a fluid responsive desktop layout —
@@ -42,9 +55,10 @@ the one-line answers you'll otherwise re-google mid-phase.
   better but adds AWS setup. Decide in M4 (master-plan open question #3).
 
 ## Env vars (see .env.example)
-- `ANTHROPIC_API_KEY`, `FAL_KEY`, `SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_ANON_KEY` /
-  `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `TRIGGER_SECRET_KEY`, `TRIGGER_PROJECT_ID`,
-  `NEXT_PUBLIC_APP_URL`. Razorpay keys are unused at MVP (no billing) — leave blank.
+- `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (image, M2), `FAL_KEY` (video, M3), `SUPABASE_URL` /
+  `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_ANON_KEY` / `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
+  `SUPABASE_SERVICE_ROLE_KEY`, `TRIGGER_SECRET_KEY`, `TRIGGER_PROJECT_ID`, `NEXT_PUBLIC_APP_URL`. Razorpay
+  keys are unused at MVP (no billing) — leave blank.
 
 ## Commands (once scaffolded)
 - `npm run dev` (Next), `npx trigger.dev@latest dev` (Trigger local), `npx supabase start` (local DB),
