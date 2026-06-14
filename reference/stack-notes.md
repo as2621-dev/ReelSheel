@@ -18,7 +18,10 @@ the one-line answers you'll otherwise re-google mid-phase.
   (or `reference-to-video`).
 - **Remotion + FFmpeg (stitch, Stage 3):** `@remotion/cli` + `@remotion/renderer` (or Lambda); FFmpeg
   (`ffmpeg` / `fluent-ffmpeg`) for the final `loudnorm` + mux pass.
-- **Anthropic:** `@anthropic-ai/sdk`.
+- **Claude Agent SDK (judgment layer):** `@anthropic-ai/claude-agent-sdk`. Auth auto-inherits
+  `CLAUDE_CODE_OAUTH_TOKEN` → `ANTHROPIC_API_KEY` → subscription (no key in source). Dev uses the OAuth
+  token (`claude setup-token`); prod must set `ANTHROPIC_API_KEY` (ToS — see
+  `reference/claude-agent-sdk-automation.md`).
 
 ## Claude model ids (judgment layer) — confirm latest at build time
 - Latest / most capable: **Fable 5** → `claude-fable-5`.
@@ -55,10 +58,11 @@ the one-line answers you'll otherwise re-google mid-phase.
   better but adds AWS setup. Decide in M4 (master-plan open question #3).
 
 ## Env vars (see .env.example)
-- `ANTHROPIC_API_KEY`, `GEMINI_API_KEY` (image, M2), `FAL_KEY` (video, M3), `SUPABASE_URL` /
-  `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_ANON_KEY` / `NEXT_PUBLIC_SUPABASE_ANON_KEY`,
-  `SUPABASE_SERVICE_ROLE_KEY`, `TRIGGER_SECRET_KEY`, `TRIGGER_PROJECT_ID`, `NEXT_PUBLIC_APP_URL`. Razorpay
-  keys are unused at MVP (no billing) — leave blank.
+- `CLAUDE_CODE_OAUTH_TOKEN` (judgment layer, **dev**) **or** `ANTHROPIC_API_KEY` (judgment layer, **prod**;
+  do NOT set both in the same env — the API key wins, switching to metered billing), `GEMINI_API_KEY`
+  (image, M2), `FAL_KEY` (video, M3), `SUPABASE_URL` / `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_ANON_KEY` /
+  `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `DATABASE_URL`, `TRIGGER_SECRET_KEY`,
+  `TRIGGER_PROJECT_ID`, `NEXT_PUBLIC_APP_URL`. Razorpay keys are unused at MVP (no billing) — leave blank.
 
 ## Commands (once scaffolded)
 - `npm run dev` (Next), `npx trigger.dev@latest dev` (Trigger local), `npx supabase start` (local DB),

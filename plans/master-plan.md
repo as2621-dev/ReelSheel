@@ -28,11 +28,16 @@ and clips line up 1:1 left-to-right so a non-technical creator can see and steer
   `client.defineJob`). Rationale: image/video generation and Remotion stitching are long-running and must
   survive page reloads; Trigger orchestrates the Gemini batch + fal submissions, handles retries, and writes
   status to Supabase (which fans out to the UI via Realtime).
-- **AI judgment layer:** **Anthropic SDK (TypeScript)** invoked from Trigger tasks / Next route handlers,
-  using structured tool-use / JSON output for the *judgment-only* steps: brainstorm, script, scene
-  breakdown, image-prompt authoring (Nano Banana Pro formula + ref-role assignment), motion-prompt authoring
-  (Seedance 6-part formula), and caption writing. Deterministic work — slot indexing, clip↔frame mapping,
-  durations, ripple-trim — stays in plain TypeScript (CLAUDE.md Rule 5).
+- **AI judgment layer:** **Claude Agent SDK** (`@anthropic-ai/claude-agent-sdk`, TypeScript) invoked from
+  Trigger tasks / Next route handlers, using structured/JSON output for the *judgment-only* steps:
+  brainstorm, script, scene breakdown, image-prompt authoring (Nano Banana Pro formula + ref-role
+  assignment), motion-prompt authoring (Seedance 6-part formula), and caption writing. Deterministic work —
+  slot indexing, clip↔frame mapping, durations, ripple-trim — stays in plain TypeScript (CLAUDE.md Rule 5).
+  **Auth (no key in source):** the SDK auto-inherits `CLAUDE_CODE_OAUTH_TOKEN` → `ANTHROPIC_API_KEY` →
+  subscription. **ToS hard boundary** (see `reference/claude-agent-sdk-automation.md`): the shipped product
+  (end-user-triggered) **must** run on a Console `ANTHROPIC_API_KEY` (metered); the Max-plan OAuth token is
+  permitted **only** for our own dev/automation. Same code: dev uses `CLAUDE_CODE_OAUTH_TOKEN`, prod sets
+  `ANTHROPIC_API_KEY` (it wins if present).
   **Flagged deviation:** CLAUDE.md prefers Python/Pydantic AI for agent code; we choose TS to keep a single
   runtime (no separate Python service) since these are bounded structured calls, not a complex agent. Revisit
   if the judgment layer grows into multi-step tool-calling agents.
@@ -99,9 +104,10 @@ enqueues a Trigger task); tasks do the slow work and write status back; Supabase
    keyframes. Video goes to **fal.ai Seedance 2.0** (`FAL_KEY`) — the i2v endpoint with the locked
    480p/9:16/15s params. *Why:* each provider is the right/cheapest host for its stage. *Rules out:* one
    provider for both (fal does not host the Gemini batch path; batching images there loses the 50% discount).
-4. **TypeScript judgment layer, not a Python agent service.** *Why:* simplicity, one runtime. *Rules out:*
-   a separate FastAPI/Pydantic-AI deployment for what are bounded structured LLM calls. (Documented deviation
-   from CLAUDE.md §2 — revisit if agents get complex.)
+4. **TypeScript judgment layer via the Claude Agent SDK, not a Python agent service.** *Why:* simplicity,
+   one runtime; the SDK's auth precedence lets dev run on a Max-plan OAuth token while prod uses a metered
+   `ANTHROPIC_API_KEY`. *Rules out:* a separate FastAPI/Pydantic-AI deployment, and (per ToS) shipping the
+   product on OAuth-on-Max. (Documented deviation from CLAUDE.md §2; see `reference/claude-agent-sdk-automation.md`.)
 5. **Publishing is phased and never on the critical path.** *Why:* TikTok/IG app reviews take weeks; the
    product is valuable at "download MP4 + captions." *Rules out:* blocking MVP on platform OAuth approvals.
 6. **Faithful UI port, with one documented deviation.** M1 reproduces `cc-studio.jsx` pixel-faithfully

@@ -12,16 +12,19 @@ from those **real** rows (replacing Phase 3's mock state). This completes M1.
 
 ## Sub-phases
 
-### Sub-phase 1: Anthropic judgment service + prompts
-- **Files touched:** `lib/ai/anthropic.ts`, `lib/ai/prompts.ts`, `lib/ai/schemas.ts`, `lib/ai/ai.test.ts`
-- **What ships:** typed judgment functions using the Anthropic TS SDK with structured tool-use —
-  `brainstormReply(messages)` → assistant text, `writeScript(idea, reelSec, clipCount)` → script text,
-  `breakdownScenes(script, clipCount)` → `Scene[]`; prompt constants in `prompts.ts` that encode the
-  product rules (≤60s framing, **one scene per clip** — exactly `clipCount` scenes — and that each scene
-  becomes one keyframe + one i2v clip); Zod schemas in `schemas.ts` validating outputs into
-  `api-contracts.md` types.
-- **Definition of done:** `npm test` with a **mocked** Anthropic client returns a validated `Scene[]` whose
-  length equals `clipCount`, and rejects a malformed model response (Zod throws); no real API call in tests.
+### Sub-phase 1: Claude Agent SDK judgment service + prompts
+- **Files touched:** `lib/ai/claude.ts`, `lib/ai/prompts.ts`, `lib/ai/schemas.ts`, `lib/ai/ai.test.ts`
+- **What ships:** typed judgment functions on the **Claude Agent SDK** (`@anthropic-ai/claude-agent-sdk`,
+  `query()` with JSON-constrained output) — `brainstormReply(messages)` → assistant text,
+  `writeScript(idea, reelSec, clipCount)` → script text, `breakdownScenes(script, clipCount)` → `Scene[]`;
+  prompt constants in `prompts.ts` that encode the product rules (≤60s framing, **one scene per clip** —
+  exactly `clipCount` scenes — and that each scene becomes one keyframe + one i2v clip); Zod schemas in
+  `schemas.ts` validating outputs into `api-contracts.md` types. **No API key in source** — the SDK inherits
+  auth from the env (`CLAUDE_CODE_OAUTH_TOKEN` in dev → `ANTHROPIC_API_KEY` in prod); see
+  `reference/integrations.md` + `reference/claude-agent-sdk-automation.md` (ToS: product ships on
+  `ANTHROPIC_API_KEY`).
+- **Definition of done:** `npm test` with the Agent SDK **mocked** returns a validated `Scene[]` whose
+  length equals `clipCount`, and rejects a malformed model response (Zod throws); no real SDK/API call in tests.
 - **Dependencies:** none (uses Phase 2 types)
 
 ### Sub-phase 2: Chat API + message persistence
@@ -86,7 +89,7 @@ image/video generation is explicitly out of scope. The brief's generation-side r
 correctly an M3 concern; what M1 *can* and *does* validate is that Claude produces usable scripts/scenes and
 that the slot data-model scaffolds correctly — exercised in SP4's invariant DoD.
 
-**Engineering lens:** PASS. All within stack (Next route handlers + Anthropic TS SDK + Supabase). DoDs are
+**Engineering lens:** PASS. All within stack (Next route handlers + Claude Agent SDK + Supabase). DoDs are
 crisply checkable by a fresh-context agent (exact row counts, `source_frame_index === clip_index`, 401 on
 unauth, Zod-reject on malformed output). SP1 is pure judgment + schemas and does **not** prematurely freeze an
 HTTP contract — the API shape is decided in SP2/SP3 where it's used. SP2 (persist chat) and SP3 (generate

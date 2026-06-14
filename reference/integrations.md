@@ -105,14 +105,24 @@ tens of seconds to minutes.
 
 ---
 
-## Anthropic (TypeScript SDK) — the judgment layer
-- **Auth:** `ANTHROPIC_API_KEY` (server-side). SDK: `@anthropic-ai/sdk`.
+## Claude Agent SDK (TypeScript) — the judgment layer
+- **SDK:** `@anthropic-ai/claude-agent-sdk` (TS). Call `query({ prompt, options })`; constrain output to JSON
+  so results validate cleanly into `api-contracts.md` types. Keep prompts in dedicated constants, not inline.
+- **Auth — no key in source.** The SDK auto-inherits, in order:
+  `CLAUDE_CODE_OAUTH_TOKEN` → `ANTHROPIC_API_KEY` (wins if present) → subscription OAuth from `/login`.
+  - **Dev / M1 validation:** run `claude setup-token` once (interactive, 1-year token), put
+    `CLAUDE_CODE_OAUTH_TOKEN` in `.env.local`, and ensure `ANTHROPIC_API_KEY` is **absent** (else it
+    silently switches to metered billing). Draws from the plan's monthly Agent-SDK credit pool.
+  - **Production (shipped product):** set `ANTHROPIC_API_KEY` in the deploy env → metered, ToS-compliant.
+- **⚠ ToS hard boundary** (`reference/claude-agent-sdk-automation.md`): OAuth-on-Max is for **our own
+  dev/automation only**. Any **end-user-triggered** ReelSheel feature **must** use a Console
+  `ANTHROPIC_API_KEY` — shipping the product on Max-plan OAuth violates Anthropic's Consumer ToS.
 - Used only for judgment steps: brainstorm reply, script, scene breakdown, **Nano Banana Pro image-prompt
   authoring** (Google formula + explicit ref-role assignment), **Seedance motion-prompt authoring** (6-part
-  formula), and per-platform captions. Use **structured tool-use / JSON output** so results validate cleanly
-  into the `api-contracts.md` types. Keep prompts in dedicated constants, not inline.
+  formula), and per-platform captions.
 - Model: default to the latest capable Claude model at build time (see `reference/stack-notes.md`; the
-  `/claude-api` skill is the live reference).
+  `/claude-api` skill is the live reference). Don't use `--bare` headless mode — it ignores
+  `CLAUDE_CODE_OAUTH_TOKEN`.
 
 ---
 
