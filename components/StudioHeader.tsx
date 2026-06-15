@@ -1,70 +1,126 @@
-/**
- * StudioHeader — the 56px Studio top bar inside the 1440×900 artboard.
- *
- * Anatomy (from reference/design-language.md, lifted from concepts.css `.cc-mark`/`.cc-wordmark`):
- * - height 56, white surface, bottom border `--border`
- * - left: 28×28 green gradient `.cc-mark` (radius 8, accent→accent-strong) holding a film glyph
- * - "ReelSheel" wordmark: 17px, weight 800, letter-spacing −0.02em
- *
- * Nothing else lives here — chips / Share / Stitch were removed in the chat5 design pass.
- */
+"use client";
 
 /**
- * Film-strip glyph rendered inside the brand mark.
- * Ported verbatim from `documents/design-handoff/cc-shared.jsx` (`S_Icon.film`).
+ * StudioHeader — the 56px top bar with brand + the Library/Studio/Editing nav.
+ *
+ * Ported from cc-imagegen.jsx `App` header + `NavBtn` (:781–815). Brand mark + wordmark on the
+ * left, three nav buttons (Editing carries a live clip-count badge), and a right-aligned meta
+ * string that changes per tab. Nav state is owned by the parent (ReelSheelApp).
  */
-function FilmMarkIcon() {
+
+import { GI } from "@/components/studio/visuals";
+import type { ReactNode } from "react";
+
+export type AppTab = "library" | "studio" | "editing";
+
+interface NavButtonProps {
+  id: AppTab;
+  icon: ReactNode;
+  label: string;
+  badge?: number | null;
+  activeTab: AppTab;
+  onSelect: (tab: AppTab) => void;
+}
+
+function NavButton({ id, icon, label, badge, activeTab, onSelect }: NavButtonProps) {
+  const on = activeTab === id;
   return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      style={{ width: 15, height: 15, color: "#fff" }}
+    <button
+      type="button"
+      onClick={() => onSelect(id)}
+      style={{
+        display: "inline-flex",
+        alignItems: "center",
+        gap: 7,
+        padding: "7px 13px",
+        borderRadius: 9,
+        border: "none",
+        cursor: "pointer",
+        fontFamily: "inherit",
+        fontSize: 13,
+        fontWeight: on ? 700 : 600,
+        background: on ? "var(--accent-soft)" : "transparent",
+        color: on ? "var(--accent-strong)" : "var(--text-3)",
+      }}
     >
-      <rect x="3" y="4" width="18" height="16" rx="2" />
-      <path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4" />
-    </svg>
+      {icon} {label}
+      {badge ? (
+        <span
+          style={{
+            minWidth: 16,
+            height: 16,
+            padding: "0 4px",
+            borderRadius: 999,
+            background: on ? "var(--accent)" : "var(--surface-3)",
+            color: on ? "#fff" : "var(--text-2)",
+            fontFamily: "var(--mono)",
+            fontSize: 9.5,
+            fontWeight: 700,
+            display: "grid",
+            placeItems: "center",
+          }}
+        >
+          {badge}
+        </span>
+      ) : null}
+    </button>
   );
 }
 
-/**
- * Renders the Studio header bar. Pure presentational component — no state.
- *
- * @example
- * <StudioHeader />
- */
-export function StudioHeader() {
+interface StudioHeaderProps {
+  activeTab: AppTab;
+  onTabChange: (tab: AppTab) => void;
+  editClipCount: number;
+}
+
+export function StudioHeader({ activeTab, onTabChange, editClipCount }: StudioHeaderProps) {
   return (
     <header
       style={{
         height: 56,
+        flex: "none",
         display: "flex",
         alignItems: "center",
-        gap: 14,
-        padding: "0 20px",
+        gap: 12,
+        padding: "0 18px",
         borderBottom: "1px solid var(--border)",
         background: "var(--surface)",
       }}
     >
-      <div
-        style={{
-          width: 28,
-          height: 28,
-          borderRadius: 8,
-          background: "linear-gradient(150deg, var(--accent), var(--accent-strong))",
-          display: "grid",
-          placeItems: "center",
-          flex: "none",
-          boxShadow: "0 2px 8px -2px color-mix(in oklab, var(--accent) 60%, transparent)",
-        }}
-      >
-        <FilmMarkIcon />
+      <div className="cc-mark">
+        <GI.film />
       </div>
-      <span style={{ fontSize: 17, fontWeight: 800, letterSpacing: "-0.02em" }}>ReelSheel</span>
+      <span className="cc-wordmark">ReelSheel</span>
+      <span style={{ width: 1, height: 22, background: "var(--border)", margin: "0 6px" }} />
+      <nav style={{ display: "flex", gap: 3 }}>
+        <NavButton
+          id="library"
+          icon={<GI.books width={15} />}
+          label="Library"
+          activeTab={activeTab}
+          onSelect={onTabChange}
+        />
+        <NavButton
+          id="studio"
+          icon={<GI.grid width={15} />}
+          label="Studio"
+          activeTab={activeTab}
+          onSelect={onTabChange}
+        />
+        <NavButton
+          id="editing"
+          icon={<GI.scissors width={15} />}
+          label="Editing"
+          badge={editClipCount || null}
+          activeTab={activeTab}
+          onSelect={onTabChange}
+        />
+      </nav>
+      <span style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8 }}>
+        <span style={{ fontFamily: "var(--mono)", fontSize: 10.5, color: "var(--text-3)" }}>
+          {activeTab === "library" ? "shared across projects" : "Cozy Autumn Barista · 30s · 9:16"}
+        </span>
+      </span>
     </header>
   );
 }

@@ -122,3 +122,258 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
+
+/*
+ * Shared component classes ported verbatim from documents/design-handoff/concepts.css
+ * (the prototype's concepts/concepts.css). The faithful Image-Panel views (ConversationPanel,
+ * StudioView, LibraryView, EditingStage, header) reference these by class. Additive only —
+ * tokens + keyframes above are unchanged.
+ */
+
+/* ---- artboard root ---- */
+.cc-art {
+  font-family: var(--font-sans), "Plus Jakarta Sans", system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  position: relative;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+  box-sizing: border-box;
+}
+.cc-art *,
+.cc-art *::before,
+.cc-art *::after {
+  box-sizing: border-box;
+}
+.cc-art button {
+  font-family: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: inherit;
+}
+/* scrollbars hidden inside the static artboard */
+.cc-art ::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+.cc-art * {
+  scrollbar-width: none;
+}
+
+/* ---- brand mark ---- */
+.cc-mark {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: linear-gradient(150deg, var(--accent), var(--accent-strong));
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-shadow: 0 2px 8px -2px color-mix(in oklab, var(--accent) 60%, transparent);
+}
+.cc-mark svg {
+  width: 15px;
+  height: 15px;
+  color: #fff;
+}
+.cc-wordmark {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+}
+.cc-tag {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  color: var(--text-3);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+/* ---- buttons ---- */
+.cc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border-2);
+  background: var(--surface);
+  color: var(--text);
+  transition: background 0.14s, border-color 0.14s, box-shadow 0.14s;
+  white-space: nowrap;
+}
+.cc-btn:hover {
+  background: var(--surface-2);
+}
+.cc-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.cc-btn.primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: #fff;
+  box-shadow: 0 2px 8px -3px color-mix(in oklab, var(--accent) 60%, transparent);
+}
+.cc-btn.primary:hover {
+  background: var(--accent-strong);
+}
+.cc-btn.ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-2);
+}
+.cc-btn.ghost:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.cc-btn.sm {
+  font-size: 11.5px;
+  padding: 7px 10px;
+  gap: 5px;
+}
+.cc-btn.sm svg {
+  width: 13px;
+  height: 13px;
+}
+
+/* ---- chat ---- */
+.cc-msg {
+  display: flex;
+  gap: 10px;
+  max-width: 100%;
+}
+.cc-msg.me {
+  justify-content: flex-end;
+}
+.cc-bubble {
+  font-size: 13.5px;
+  line-height: 1.55;
+  padding: 10px 13px;
+  border-radius: 13px;
+  max-width: 84%;
+}
+.cc-msg.ai .cc-bubble {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top-left-radius: 4px;
+  color: var(--text);
+}
+.cc-msg.me .cc-bubble {
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in oklab, var(--accent) 24%, transparent);
+  border-top-right-radius: 4px;
+  color: var(--text);
+}
+
+/* ---- composer ---- */
+.cc-composer {
+  display: flex;
+  align-items: flex-end;
+  gap: 9px;
+  background: var(--surface);
+  border: 1px solid var(--border-2);
+  border-radius: 14px;
+  padding: 10px 10px 10px 14px;
+  box-shadow: var(--shadow-sm);
+}
+.cc-composer:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.cc-composer .cc-input {
+  flex: 1;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text);
+  border: none;
+  outline: none;
+  background: none;
+  resize: none;
+  min-height: 22px;
+}
+.cc-composer .cc-input::placeholder {
+  color: var(--text-3);
+}
+.cc-send {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  flex: none;
+  box-shadow: 0 2px 8px -3px color-mix(in oklab, var(--accent) 60%, transparent);
+}
+.cc-send svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* ---- labels ---- */
+.cc-kicker {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+.cc-label {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+/* ---- media placeholder + scanline ---- */
+.cc-media {
+  position: relative;
+  border-radius: 11px;
+  overflow: hidden;
+  background: repeating-linear-gradient(45deg, var(--surface-2) 0 9px, var(--surface-3) 9px 18px);
+  border: 1px solid var(--border);
+  display: grid;
+  place-items: center;
+}
+.cc-media.gen {
+  background: var(--accent-soft);
+  border-color: color-mix(in oklab, var(--accent) 28%, transparent);
+}
+.cc-media .cc-mlabel {
+  font-family: var(--mono);
+  font-size: 9.5px;
+  letter-spacing: 0.03em;
+  color: var(--text-3);
+  text-align: center;
+  padding: 6px;
+  line-height: 1.45;
+}
+.cc-scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 34%;
+  background: linear-gradient(180deg, transparent, color-mix(in oklab, var(--accent) 24%, transparent), transparent);
+  animation: cc-scan 1.5s ease-in-out infinite;
+}
+
+/* ---- pill ---- */
+.cc-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-2);
+}

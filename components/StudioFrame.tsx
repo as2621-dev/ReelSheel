@@ -1,7 +1,6 @@
 "use client";
 
 import { type ReactNode, useEffect, useState } from "react";
-import { StudioHeader } from "./StudioHeader";
 
 /** Fixed artboard dimensions — the whole app is designed at 1440×900 and scaled to fit. */
 const ARTBOARD_WIDTH = 1440;
@@ -65,6 +64,7 @@ export function StudioFrame({ children }: StudioFrameProps) {
       }}
     >
       <div
+        className="cc-art"
         style={{
           width: ARTBOARD_WIDTH,
           height: ARTBOARD_HEIGHT,
@@ -78,7 +78,6 @@ export function StudioFrame({ children }: StudioFrameProps) {
           flexDirection: "column",
         }}
       >
-        <StudioHeader />
         {children}
       </div>
     </div>
